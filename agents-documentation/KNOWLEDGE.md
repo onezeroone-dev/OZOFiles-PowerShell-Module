@@ -153,3 +153,27 @@ open questions in D4).
 ## Hypotheses to test
 
 - None open.
+
+## Contesta's mutants (2026-12-08; harnesses in the scratchpad, not kept)
+
+Audit at 0bdcc1f, final run at 7a0338f (each mutant on a plain copy, child
+Pester with the process directory in a sandbox). **Killed** (final): M01
+Validates; M02 folders in size; M03 inherited child rules; M04 child SIDs;
+M06 class uses -Writable; M07 newest inverted; M08 longPaths `-gt`; M09
+root SIDs; M10b child SID de-dup; M11 empty folder time; M12
+Write-OZOProvider removed; M13 ErrorMessage; M14/M15 Test-OZOFilesReadable;
+M16b byte writer; M17-M32 and M34-M36 (see the audit list: -Oldest,
+ChildWriteTime, IsLocked, Truncate, ReadAllBytes, Result reset, FileInfo,
+ShouldProcess, writtenFile, missing folder, Split-Path); M21 `-Force` in
+ChildWriteTime; M27/M44 `-LiteralPath`; M29 Base64 catch error; M37 raw
+relative path (now refused by the guard before any write); M41/M42 Q1/Q2
+fixed; M45/M49 Process to End; M46; M48 strict mode. New: N01 probe without
+DeleteOnClose; N02/N02b CreateNew changed; N05 WildcardPattern.Escape
+removed; N06 probe folder from raw Path; N08 probe ShouldProcess bypassed;
+N09-N13. **Survived:** M10 (folder's own SID de-dup), M47 (`-Force` in the
+summary: hidden items go to problemPaths), N03/N03b (FileSystem provider
+check: needs a rooted non-FileSystem provider such as Cert:), N04/N14
+(device-path check: the test passes through Test-OZOPath instead), M05
+(child `-Path`: needs a child named `x[`), and B1-B4 (redirection, `using
+namespace`, FileInfo cast, Activator bypass the AST safety inventories).
+Equivalent: M38, N07, M33b. Follow-ups in STATUS.md step 2.

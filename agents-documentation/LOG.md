@@ -2,6 +2,17 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-08
+
+- Agents: consultant, Pshelly, Commela, Lawra, PaulBlart, Contesta
+- Pshelly: Pester suite on TestDrive with guard mocks; 1.2.0 fixes (probe
+  wrote without -Writable, folder sizes, ACEs, bracket names, Base64 paths),
+  OZOLogger declared, licence notices, UTF-8 manifest.
+- Commela's docs pass found two more bugs (D5); PaulBlart (no critical/high)
+  and Contesta's audit led to D6: DeleteOnClose probe, FileSystem-only
+  writes, a test guard that a relative path had escaped. Lawra passed.
+- Final: Contesta Green and sound, 165 passed in both editions; releasable.
+
 ## 2026-12-04
 
 - Agents: consultant, Pshelly
