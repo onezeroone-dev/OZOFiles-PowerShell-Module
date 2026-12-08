@@ -71,7 +71,30 @@ wrong or surprising result that a working caller could plausibly rely on.
   change.
 - **Q6** hidden and system items are skipped by the recursive functions.
   Recommendation: an opt-in `-Force` switch, default unchanged.
-- **Q7** invalid Base-64 throws instead of returning False. Recommendation:
-  keep throwing (callers may catch it) and correct the help.
+- **Q7** invalid Base-64 raises a `MethodInvocationException` wrapping a
+  `FormatException`: terminating inside a caller's `try` or with
+  `-ErrorAction Stop`; otherwise it writes the error and returns False
+  (before D5, True if a file already existed at Path). Recommendation: keep
+  this (callers may catch it); the help now describes it.
 - **Q8** drop OZO from `RequiredModules`? Recommendation: keep until a major
   version.
+
+## D5: Two more bug fixes in 1.2.0, found by Commela (2026-12-08)
+
+- **Decision:** (1) `OZODirectorySummary` reads access rules as
+  `SecurityIdentifier` (`GetAccessRules`) instead of translating `.Access`'s
+  NTAccount references, so folders whose ACL holds ALL APPLICATION PACKAGES
+  (Program Files, Windows, `$PSHOME`) are summarised instead of throwing in
+  the constructor, and child items with such rules are no longer problem
+  paths. (2) `Set-OZOBase64ToFile` returns False when the write fails, even
+  if something already exists at Path.
+- **Alternatives:** for (1), translate each ACE with a fallback to the SID
+  string, or record the root as a problem path. Reading the rules as SIDs
+  is simpler and can't fail, gives the same SID strings for every rule that
+  did translate, and treats root and children alike (children had been
+  recorded as problem paths, also wrong: they were readable). For (2),
+  catch and return False always; rejected, because it would stop the error
+  reaching a caller's `try` (Q7).
+- **Why:** consultant-approved for 1.2.0, 2026-12-08 (broken to correct).
+  Regression tests: 5 fail on 5bc5a91 in pwsh 7 and 5.1, pass after.
+- **Revisit if:** none expected.

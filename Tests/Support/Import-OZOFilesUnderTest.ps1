@@ -59,6 +59,33 @@ Function Invoke-OZOInModule {
     & (Get-Module -Name OZOFiles) ([ScriptBlock]::Create($ScriptBlock.ToString())) @ArgumentList
 }
 
+Function Invoke-OZOOutsideTry {
+    <#
+        .SYNOPSIS
+        Runs a script block in a nested pipeline of the current runspace, outside the test's enclosing try, and returns its output and errors.
+        .DESCRIPTION
+        Pester runs every test inside a try block, and a statement-terminating error (such as a .NET method's exception) always reaches an enclosing try. A caller without one sees different behaviour: the error is written and the function carries on. A nested pipeline in the current runspace doesn't see the test's try, but shares its session state, so the module under test and its mocks and guards stay in force. Returns an object with Output (the results) and Errors (the error records). Verified on 5.1 and 7.
+        .PARAMETER ScriptBlock
+        The code to run. It receives ArgumentList as its arguments; it can't see the test's variables.
+        .PARAMETER ArgumentList
+        The arguments to pass to the script block.
+    #>
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory = $true)][ScriptBlock]$ScriptBlock,
+        [Parameter(Mandatory = $false)][Object[]]$ArgumentList = @()
+    )
+    $Nested = [PowerShell]::Create([System.Management.Automation.RunspaceMode]::CurrentRunspace)
+    Try {
+        $null = $Nested.AddScript($ScriptBlock.ToString())
+        ForEach ($Argument in $ArgumentList) { $null = $Nested.AddArgument($Argument) }
+        $Output = @($Nested.Invoke())
+        return [PSCustomObject]@{ Output = $Output; Errors = @($Nested.Streams.Error) }
+    } Finally {
+        $Nested.Dispose()
+    }
+}
+
 Function Get-OZOCallerWhatIf {
     <#
         .SYNOPSIS

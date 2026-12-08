@@ -86,8 +86,8 @@ Some results are wrong or surprising, but are kept unchanged for now because exi
 
 - [Test-OZOPath](Documentation/Test-OZOPath.md#known-issues) is meant for folders. On a file, its readable and writable results are wrong, and an empty folder isn't readable. With `-WhatIf`, `-Writable` returns False.
 - [Get-OZOFileIsLocked](Documentation/Get-OZOFileIsLocked.md#known-issues) returns True for a read-only file, and for a file you can't write.
-- [Get-OZODirectorySummary](Documentation/Get-OZODirectorySummary.md#known-issues) and [Get-OZOChildWriteTime](Documentation/Get-OZOChildWriteTime.md#known-issues) skip hidden and system items. `Get-OZODirectorySummary` returns no object for a folder, such as one under `Program Files`, whose access rules name an identity that can't be translated to a security identifier.
-- [Set-OZOBase64ToFile](Documentation/Set-OZOBase64ToFile.md#known-issues) can return True when its write failed, if something already exists at the path. An invalid Base64 string raises an error rather than returning False.
+- [Get-OZODirectorySummary](Documentation/Get-OZODirectorySummary.md#known-issues) and [Get-OZOChildWriteTime](Documentation/Get-OZOChildWriteTime.md#known-issues) skip hidden and system items.
+- [Set-OZOBase64ToFile](Documentation/Set-OZOBase64ToFile.md#known-issues) raises an error for an invalid Base64 string; inside a `try` block, or with `-ErrorAction Stop`, the error stops it rather than returning False.
 - Path parameters treat `[` and `]` as wildcard characters, so a path whose name contains them may not be found.
 
 ## Logging

@@ -156,8 +156,6 @@ This function returns an [OZODirectorySummary](OZODirectorySummary.md) object.
 
 ### Known issues
 
-- If an access rule on the folder itself names an identity that can't be translated to a SID, such as `ALL APPLICATION PACKAGES` on folders under `Program Files` or `Windows`, the function writes a `MethodInvocationException` error ("Some or all identity references could not be translated") and returns no object. An item under the folder with such an explicit rule is added to `problemPaths` instead. A fix is being considered.
-
 These results are kept unchanged for now, so that existing scripts keep working:
 
 - Hidden and system items are skipped, so they aren't counted in `totalSizeBytes`, `longPaths` or `objectSIDs`.

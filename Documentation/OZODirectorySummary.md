@@ -41,7 +41,6 @@ For more examples, see [Get-OZODirectorySummary](Get-OZODirectorySummary.md#exam
 
 ### Known issues
 
-- If an access rule on the folder itself names an identity that can't be translated to a SID, such as `ALL APPLICATION PACKAGES` on folders under `Program Files` or `Windows`, the constructor fails, and `Get-OZODirectorySummary` writes a `MethodInvocationException` error and returns no object. An item under the folder with such an explicit rule is added to `problemPaths` instead. A fix is being considered.
 - Hidden and system items are skipped; this is kept unchanged for now, so that existing scripts keep working.
 
 ## Constructors
@@ -59,7 +58,7 @@ For more examples, see [Get-OZODirectorySummary](Get-OZODirectorySummary.md#exam
 | `newestChildWriteTime` | DateTime | The newest last write time of the folder itself and the items under it. 1970-01-01 00:00:00 if the summary doesn't validate. |
 | `objectSIDs` | List[String] | The unique SIDs in every access rule of the folder itself (inherited or not), and in the explicit (not inherited) access rules of the items under it. |
 | `Path` | String | The full path of the folder. If the summary doesn't validate, the path as it was given. |
-| `problemPaths` | List[FileSystemInfo] | The items under `Path` that couldn't be read, or whose access rules couldn't be read or translated. Each has an `ErrorMessage` property with the error. |
+| `problemPaths` | List[FileSystemInfo] | The items under `Path` that couldn't be read, or whose access rules couldn't be read. Each has an `ErrorMessage` property with the error. |
 | `totalSizeBytes` | Int64 | The total size, in bytes, of the files under `Path`. Folders add nothing of their own. |
 | `Validates` | Boolean | True if the path exists and can be read, and the summary was taken; otherwise False. |
 

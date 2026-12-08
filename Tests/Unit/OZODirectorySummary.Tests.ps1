@@ -55,6 +55,32 @@ Describe "Get-OZODirectorySummary and the OZODirectorySummary class" {
             $Inner.Path | Should -Be $Bracket.FullName
             $Inner.totalSizeBytes | Should -Be 2
         }
+        It "summarises a folder whose own access rules name ALL APPLICATION PACKAGES (S-1-15-2-1), which doesn't translate back to a SID" {
+            $Folder = New-OZOTestTree
+            $Acl = Get-Acl -LiteralPath $Folder.FullName
+            $Acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new([System.Security.Principal.SecurityIdentifier]::new("S-1-15-2-1"), "Read", "Allow"))
+            Set-Acl -LiteralPath $Folder.FullName -AclObject $Acl
+            $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($P) Get-OZODirectorySummary -Path $P } -ArgumentList $Folder.FullName
+            $Result.Errors.Count | Should -Be 0
+            @($Result.Output).Count | Should -Be 1
+            $Result.Output[0].Validates | Should -BeTrue
+            $Result.Output[0].objectSIDs | Should -Contain "S-1-15-2-1"
+            $Result.Output[0].totalSizeBytes | Should -Be 15
+        }
+        It "collects, and doesn't report as problem paths, children with explicit rules for <Name>" -ForEach @(
+            @{ Name = "ALL APPLICATION PACKAGES"; Sid = "S-1-15-2-1" }
+            @{ Name = "an unknown domain account"; Sid = "S-1-5-21-1-2-3-4242" }
+        ) {
+            $Folder = New-OZOTestTree
+            $Child = Join-Path -Path $Folder.FullName -ChildPath "a.txt"
+            $Acl = Get-Acl -LiteralPath $Child
+            $Acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new([System.Security.Principal.SecurityIdentifier]::new($Sid), "Read", "Allow"))
+            Set-Acl -LiteralPath $Child -AclObject $Acl
+            $Summary = Get-OZODirectorySummary -Path $Folder.FullName
+            @($Summary.problemPaths).Count | Should -Be 0
+            $Summary.objectSIDs | Should -Contain $Sid
+            $Summary.totalSizeBytes | Should -Be 15
+        }
         It "finds the newest write time among the children" {
             $Folder = New-OZOTestTree
             (Get-OZODirectorySummary -Path $Folder.FullName).newestChildWriteTime | Should -Be ([DateTime]::new(2025, 5, 5, 5, 5, 5))

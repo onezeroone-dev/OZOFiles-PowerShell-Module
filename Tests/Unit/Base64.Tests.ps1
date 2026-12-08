@@ -152,3 +152,54 @@ Describe "Set-OZOBase64ToFile" {
         [System.IO.File]::ReadAllBytes($Target) | Should -Be ([Byte[]]@(9, 8, 7))
     }
 }
+
+Describe "Set-OZOBase64ToFile when the write fails" {
+    BeforeEach {
+        . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
+        $script:Folder = New-OZOTestFolder
+        $script:Existing = Join-Path -Path $script:Folder.FullName -ChildPath "existing.bin"
+        [System.IO.File]::WriteAllBytes($script:Existing, [Byte[]]@(7, 7, 7))
+    }
+    It "returns False, with one error, when an existing file is locked by another process" {
+        $Stream = [System.IO.File]::Open($script:Existing, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+        Try {
+            $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($B, $P) Set-OZOBase64ToFile -Base64 $B -Path $P } -ArgumentList $script:Base64, $script:Existing
+        } Finally {
+            $Stream.Dispose()
+        }
+        @($Result.Output) | Should -Be @($false)
+        $Result.Errors.Count | Should -Be 1
+        [System.IO.File]::ReadAllBytes($script:Existing) | Should -Be ([Byte[]]@(7, 7, 7))
+    }
+    It "returns False, with one error, when Path names an existing folder" {
+        $Target = New-Item -ItemType Directory -Path (Join-Path -Path $script:Folder.FullName -ChildPath "afolder")
+        $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($B, $P) Set-OZOBase64ToFile -Base64 $B -Path $P } -ArgumentList $script:Base64, $Target.FullName
+        @($Result.Output) | Should -Be @($false)
+        $Result.Errors.Count | Should -Be 1
+        Test-Path -LiteralPath $Target.FullName -PathType Container | Should -BeTrue
+    }
+    It "returns False, with one error, and leaves an existing file unchanged, for a string that isn't Base-64 (Q7)" {
+        $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($P) Set-OZOBase64ToFile -Base64 "not base-64!" -Path $P } -ArgumentList $script:Existing
+        @($Result.Output) | Should -Be @($false)
+        $Result.Errors.Count | Should -Be 1
+        $Result.Errors[0].Exception.GetBaseException() | Should -BeOfType [System.FormatException]
+        [System.IO.File]::ReadAllBytes($script:Existing) | Should -Be ([Byte[]]@(7, 7, 7))
+    }
+    It "still stops with -ErrorAction Stop, and inside a caller's try, for a string that isn't Base-64 (Q7)" {
+        $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($P) Try { Set-OZOBase64ToFile -Base64 "not base-64!" -Path $P -ErrorAction Stop; "not stopped" } Catch { "stopped" } } -ArgumentList $script:Existing
+        @($Result.Output) | Should -Be @("stopped")
+        $Thrown = $null
+        Try { $null = Set-OZOBase64ToFile -Base64 "not base-64!" -Path $script:Existing } Catch { $Thrown = $_.Exception }
+        $Thrown.GetBaseException() | Should -BeOfType [System.FormatException]
+    }
+    It "still returns True, with no error, when the write succeeds over an existing file outside a try" {
+        $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($B, $P) Set-OZOBase64ToFile -Base64 $B -Path $P } -ArgumentList $script:Base64, $script:Existing
+        @($Result.Output) | Should -Be @($true)
+        $Result.Errors.Count | Should -Be 0
+        [System.IO.File]::ReadAllBytes($script:Existing) | Should -Be $script:Bytes
+    }
+    It "keeps the guard on the byte write in the nested pipeline" {
+        $null = Invoke-OZOOutsideTry -ScriptBlock { Param ($B, $P) Set-OZOBase64ToFile -Base64 $B -Path $P } -ArgumentList $script:Base64, $script:Existing
+        Should -Invoke -ModuleName OZOFiles -CommandName Write-OZOFilesByteArray -Times 1 -Exactly
+    }
+}

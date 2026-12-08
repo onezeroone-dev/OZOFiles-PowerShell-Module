@@ -97,9 +97,25 @@ open questions in D4).
   items in `Get-OZODirectorySummary` and `Get-OZOChildWriteTime`, and
   access-denied folders are written as errors rather than recorded as
   problem paths.
-- **Held (Q7):** `Set-OZOBase64ToFile` with invalid Base-64 throws (a
-  `FormatException` inside a `MethodInvocationException`); the help says it
-  returns False.
+- **Held (Q7):** `Set-OZOBase64ToFile` with invalid Base-64 raises a
+  `MethodInvocationException` wrapping a `FormatException`: terminating
+  inside a caller's `try` or with `-ErrorAction Stop`; otherwise it writes
+  the error and returns False (before fix D5 it returned True if a file
+  already existed at Path). Any existing file is left unchanged.
+- **Fixed (D5):** `Get-OZODirectorySummary` returned no object for a folder
+  whose own ACL holds `ALL APPLICATION PACKAGES` (S-1-15-2-1): `Get-Acl`'s
+  `.Access` gives NTAccount references, and that one doesn't translate back
+  to a SID. Now reads `GetAccessRules($true, $x, [SecurityIdentifier])`, so
+  no translation happens (root and children).
+- **Fixed (D5):** `Set-OZOBase64ToFile` returned True after a failed write
+  when something already existed at Path (it only ran `Test-Path`). The
+  wrapper now returns True on success and raises a terminating error for the
+  calling statement on failure, so the assignment never completes.
+- **Testing without the caller's `try`:** Pester runs every test inside a
+  `try`, so a statement-terminating error always propagates there. Use
+  `Invoke-OZOOutsideTry` (nested pipeline in the current runspace; mocks and
+  guards still apply). `-ErrorVariable` on a failed write shows 3 records
+  (nested catch); the error stream has 1. **Verified** 2026-12-08, 5.1 and 7.
 - **Verified, kept:** `Get-OZOChildWriteTime` on an empty folder returns
   1970-01-01 with or without `-Oldest` (the old hypothesis that `-Oldest`
   returned the current time was wrong).

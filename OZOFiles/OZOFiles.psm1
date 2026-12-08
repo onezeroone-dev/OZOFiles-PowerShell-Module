@@ -57,10 +57,10 @@ Class OZODirectorySummary {
     Hidden [Void] GetDirectorySummary() {
         # Start newestChildWriteTime at the last write time of the path itself
         $this.newestChildWriteTime = (Get-Item -LiteralPath $this.Path).LastWriteTime
-        # Iterate over the identity references in the access rules of the path, including inherited rules (not recursive)
-        ForEach ($identityReference in @((Get-Item -LiteralPath $this.Path | Get-Acl).Access | ForEach-Object { $_.IdentityReference })) {
-            # Translate the identity reference to a SID string
-            [String] $sid = $identityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+        # Iterate over the SIDs in the access rules of the path, including inherited rules (not recursive); reading the rules as SIDs needs no translation, which fails for some identities such as ALL APPLICATION PACKAGES
+        ForEach ($identityReference in @((Get-Item -LiteralPath $this.Path | Get-Acl).GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference })) {
+            # Get the SID string
+            [String] $sid = $identityReference.Value
             # Determine if objectSIDs lacks this SID; if so, add it
             If ($this.objectSIDs -NotContains $sid) { $this.objectSIDs.Add($sid) }
         }
@@ -69,10 +69,10 @@ Class OZODirectorySummary {
             # Try to get the item
             Try {
                 $null = Get-Item -LiteralPath $childItem.FullName -ErrorAction Stop
-                # Success; iterate over the identity references in this item's access rules, excluding inherited rules
-                ForEach ($identityReference in @(($childItem | Get-Acl).Access | Where-Object { $_.IsInherited -eq $false } | ForEach-Object { $_.IdentityReference })) {
-                    # Translate the identity reference to a SID string
-                    [String] $sid = $identityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+                # Success; iterate over the SIDs in this item's access rules, excluding inherited rules, read as SIDs so that no translation can fail
+                ForEach ($identityReference in @(($childItem | Get-Acl).GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference })) {
+                    # Get the SID string
+                    [String] $sid = $identityReference.Value
                     # Determine if objectSIDs lacks this SID; if so, add it
                     If ($this.objectSIDs -NotContains $sid) { $this.objectSIDs.Add($sid) }
                 }
@@ -146,7 +146,7 @@ Function Write-OZOFilesByteArray {
         .SYNOPSIS
         Writes bytes to a file, replacing any existing file.
         .DESCRIPTION
-        The Write-OZOFilesByteArray function is a one-line wrapper around [System.IO.File]::WriteAllBytes, so that the unit tests can replace the write (a static .NET call can't be mocked). Path must be a full file-system path. The function isn't exported.
+        The Write-OZOFilesByteArray function is a small wrapper around [System.IO.File]::WriteAllBytes, so that the unit tests can replace the write (a static .NET call can't be mocked). Path must be a full file-system path. If the write fails, the function raises the error as a terminating error for the calling statement, so the caller's statement ends and returns nothing. The function isn't exported.
         .PARAMETER Path
         Specifies the full path of the file to write.
         .PARAMETER Bytes
@@ -154,17 +154,25 @@ Function Write-OZOFilesByteArray {
         .INPUTS
         None. You can't pipe objects to this function.
         .OUTPUTS
-        None. This function returns no output.
+        System.Boolean. This function returns True when the bytes were written.
     #>
 
     # Parameters
     [CmdletBinding()]
+    [OutputType([Boolean])]
     Param(
         [Parameter(Mandatory=$true)][String]$Path,
         [Parameter(Mandatory=$true)][AllowEmptyCollection()][Byte[]]$Bytes
     )
-    # Write the bytes
-    [System.IO.File]::WriteAllBytes($Path,$Bytes)
+    # Try to write the bytes
+    Try {
+        [System.IO.File]::WriteAllBytes($Path,$Bytes)
+        # Success; return True
+        return $true
+    } Catch {
+        # Failure; raise the error in the caller's statement, so the caller doesn't carry on as if the write had succeeded
+        $PSCmdlet.ThrowTerminatingError($_)
+    }
 }
 
 # FUNCTIONS
@@ -246,7 +254,7 @@ Function Get-OZODirectorySummary {
         .SYNOPSIS
         Gets a summary of a folder and everything under it.
         .DESCRIPTION
-        The Get-OZODirectorySummary function returns an OZODirectorySummary object that summarises a folder and everything under it: the total size of its files in bytes, the newest last write time, the items whose full path has at least LongLength characters, the items that couldn't be read, and the security identifiers (SIDs) in the access rules of the folder and in the explicit (not inherited) access rules of the items under it. Hidden and system items are skipped. If an access rule on the folder itself names an identity that can't be translated to a SID, such as ALL APPLICATION PACKAGES on folders under Program Files or Windows, the function writes a MethodInvocationException error and returns no object. Check the object's Validates property first: if it is False, the path doesn't exist or can't be read, an Error event naming the path was written to the event log, and the other properties keep their default values.
+        The Get-OZODirectorySummary function returns an OZODirectorySummary object that summarises a folder and everything under it: the total size of its files in bytes, the newest last write time, the items whose full path has at least LongLength characters, the items that couldn't be read, and the security identifiers (SIDs) in the access rules of the folder and in the explicit (not inherited) access rules of the items under it. Hidden and system items are skipped. Check the object's Validates property first: if it is False, the path doesn't exist or can't be read, an Error event naming the path was written to the event log, and the other properties keep their default values.
         .PARAMETER LongLength
         Specifies the number of characters from which a full path counts as long. The default is 256.
         .PARAMETER Path
@@ -405,7 +413,7 @@ Function Set-OZOBase64ToFile {
         .SYNOPSIS
         Decodes a Base64 string and writes the bytes to a file.
         .DESCRIPTION
-        The Set-OZOBase64ToFile function decodes a Base64 string and writes the bytes to a file, replacing the file if it exists. A relative path or a bare file name is resolved against the current PowerShell location, and PowerShell drive paths are accepted. The folder must already exist. The function returns True if the file exists after the write, and False if the folder doesn't exist or isn't writable. With WhatIf, or when you decline Confirm, it neither checks the folder nor writes, and returns no output. If Base64 isn't a valid Base64 string, nothing is written and a MethodInvocationException error (wrapping a FormatException) is raised: inside a try block, or with -ErrorAction Stop, it stops the function and can be caught; otherwise, the function continues and returns False, or True if a file already exists at Path, which is left unchanged.
+        The Set-OZOBase64ToFile function decodes a Base64 string and writes the bytes to a file, replacing the file if it exists. A relative path or a bare file name is resolved against the current PowerShell location, and PowerShell drive paths are accepted. The folder must already exist. The function returns True if the file was written, and False if the folder doesn't exist or isn't writable, or if the write fails (for example, when another process has the file locked, or Path names a folder); a failed write also writes an error. With WhatIf, or when you decline Confirm, it neither checks the folder nor writes, and returns no output. If Base64 isn't a valid Base64 string, nothing is written and a MethodInvocationException error (wrapping a FormatException) is raised: inside a try block, or with -ErrorAction Stop, it stops the function and can be caught; otherwise, the function writes the error and returns False. Any file already at Path is left unchanged.
         .PARAMETER Base64
         Specifies the Base64 string to decode. You can pipe a string to this parameter.
         .PARAMETER Path
@@ -423,11 +431,11 @@ Function Set-OZOBase64ToFile {
         .INPUTS
         System.String. You can pipe a Base64 string to this function.
         .OUTPUTS
-        System.Boolean. This function returns True if the file exists after the write, and False if the folder doesn't exist or isn't writable. It returns no output with WhatIf, or when you decline Confirm.
+        System.Boolean. This function returns True if the file was written, and False if the folder doesn't exist or isn't writable, or if the write fails. It returns no output with WhatIf, or when you decline Confirm.
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Set-OZOBase64ToFile.md
         .NOTES
-        To check that the folder is writable, the function creates and removes a temporary file in it, which updates the folder's last write time. If the write fails but something already exists at Path (for example, a file that another process has locked, or a folder), the function writes an error and still returns True.
+        To check that the folder is writable, the function creates and removes a temporary file in it, which updates the folder's last write time.
     #>
 
     # Parameters
@@ -446,14 +454,15 @@ Function Set-OZOBase64ToFile {
         If ($PSCmdlet.ShouldProcess($fullPath,"Write the decoded base-64 string")) {
             # ShouldProcess confirms; determine if the folder exists and is writable, without passing on -WhatIf or -Confirm, so the check never prompts
             If ((Test-OZOPath -Path $Directory -Writable -WhatIf:$false -Confirm:$false) -eq $true) {
-                # Folder is writable; decode the string and write the file
-                Write-OZOFilesByteArray -Path $fullPath -Bytes ([Convert]::FromBase64String($Base64))
-                # Determine if the file exists
-                If ((Test-Path -LiteralPath $fullPath) -eq $true) {
-                    # File exists; return True
+                # Folder is writable; decode the string and write the file; if decoding or writing fails, the error ends this statement and writtenFile stays False (inside a caller's try, or with -ErrorAction Stop, the error stops the function instead)
+                [Boolean] $writtenFile = $false
+                $writtenFile = (Write-OZOFilesByteArray -Path $fullPath -Bytes ([Convert]::FromBase64String($Base64)))
+                # Determine if the write succeeded and the file exists
+                If ($writtenFile -eq $true -and (Test-Path -LiteralPath $fullPath -PathType Leaf) -eq $true) {
+                    # File was written; return True
                     return $true
                 } Else {
-                    # File does not exist; return False
+                    # Write failed; return False
                     return $false
                 }
             } Else {

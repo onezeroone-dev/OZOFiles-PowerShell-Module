@@ -27,11 +27,11 @@ The function returns:
 
 | Result | When |
 |--------|------|
-| True | The file exists after the write. |
-| False | The folder doesn't exist or isn't writable. |
+| True | The file was written. |
+| False | The folder doesn't exist or isn't writable, or the write failed (for example, another process has the file locked, or `Path` names a folder). A failed write also writes an error. |
 | No output | You used `WhatIf`, or declined `Confirm`. Nothing is checked or written. |
 
-If `Base64` isn't a valid Base64 string, nothing is written and a `MethodInvocationException` error (wrapping a `FormatException`) is raised. Inside a `try` block, or with `-ErrorAction Stop`, the error stops the function and can be caught. Otherwise, the function continues and returns False, or True if a file already exists at `Path`; that file is left unchanged.
+If `Base64` isn't a valid Base64 string, nothing is written and a `MethodInvocationException` error (wrapping a `FormatException`) is raised. Inside a `try` block, or with `-ErrorAction Stop`, the error stops the function and can be caught. Otherwise, the function writes the error and returns False. Any file already at `Path` is left unchanged.
 
 ## Examples
 
@@ -222,16 +222,12 @@ You can pipe a Base64 string to this function.
 
 ### System.Boolean
 
-This function returns True if the file exists after the write, and False if the folder doesn't exist or isn't writable. It returns no output with `WhatIf`, or when you decline `Confirm`.
+This function returns True if the file was written, and False if the folder doesn't exist or isn't writable, or if the write fails. It returns no output with `WhatIf`, or when you decline `Confirm`.
 
 ## Notes
 
 - To check that the folder is writable, the function creates and removes a temporary file in it, which updates the folder's last write time.
 - The file is replaced without a prompt, unless you use `Confirm`.
-
-### Known issues
-
-- If the write fails but something already exists at `Path`, the function writes an error and still returns True. This happens, for example, when another process has the existing file locked, when `Path` names a folder, or when `Base64` is invalid and isn't caught. A fix is being considered; until then, check the error stream as well as the result.
 
 ## Related Links
 
