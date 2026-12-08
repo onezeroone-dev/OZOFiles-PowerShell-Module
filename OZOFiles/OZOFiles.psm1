@@ -9,8 +9,10 @@
 Set-StrictMode -Version Latest
 
 # CLASSES
+
+# OZODirectorySummary class
 Class OZODirectorySummary {
-    # PROPERTIES: Booleans, DateTimes, Int64s, Strings
+    # PROPERTIES: Booleans, DateTimes, Int32s, Int64s and Strings
     [Boolean]  $Validates            = $true
     [DateTime] $newestChildWriteTime = (Get-Date -Year 1970 -Month 01 -Day 01 -Hour 00 -Minute 00 -Second 00)
     [Int32]    $longLength           = 0
@@ -21,69 +23,70 @@ Class OZODirectorySummary {
     [System.Collections.Generic.List[System.IO.FileSystemInfo]] $problemPaths = @()
     # PROPERTIES: String Lists
     [System.Collections.Generic.List[String]] $objectSIDs = @()
-    # METHODS
-    # Constructor method
+    # METHODS: Constructor method
     OZODirectorySummary($LongLength,$Path) {
         # Set properties
         $this.longLength = $longLength
         $this.Path       = $Path
-        # Call ValidateEnvironment to set Validates
+        # Determine if the path exists and is readable
         If ($this.ValidateEnvironment() -eq $true) {
-            # Path is valid; get directory summary
+            # Path exists and is readable; get the directory summary
             $this.GetDirectorySummary()
         } Else {
-            # Path is not valid
+            # Path does not exist or is not readable; set Validates to False
             $this.Validates = $false
         }
     }
-    # Validate environment method
+    # METHODS: ValidateEnvironment method
     Hidden [Boolean] ValidateEnvironment() {
         # Control variable
         [Boolean] $Return = $true
         # Determine if the path exists and is readable; an empty folder is readable, and the check writes nothing
         If ((Test-OZOFilesReadable -Path $this.Path) -eq $true) {
-            # Path exists and is readable
+            # Path exists and is readable; store its full path
             $this.Path = (Get-Item -Path $this.Path).FullName
         } Else {
-            # Path does not exist or is not readable
+            # Path does not exist or is not readable; log an error and set return
             Write-OZOProvider -Message ($this.Path + " does not exist or is not readable.") -Level "Error"
             $Return = $false
         }
         # Return
         return $Return
     }
-    # Get directory summary method
+    # METHODS: GetDirectorySummary method
     Hidden [Void] GetDirectorySummary() {
-        # Get the Last Write Time for the path
+        # Start newestChildWriteTime at the last write time of the path itself
         $this.newestChildWriteTime = (Get-Item -LiteralPath $this.Path).LastWriteTime
-        # Iterate through the object SIDs for the path *including* inheritance and *non-recursive*
+        # Iterate over the identity references in the access rules of the path, including inherited rules (not recursive)
         ForEach ($identityReference in @((Get-Item -LiteralPath $this.Path | Get-Acl).Access | ForEach-Object { $_.IdentityReference })) {
+            # Translate the identity reference to a SID string
             [String] $sid = $identityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
-            # Determine if this SID is already found in objectSIDs; and if not, add it
+            # Determine if objectSIDs lacks this SID; if so, add it
             If ($this.objectSIDs -NotContains $sid) { $this.objectSIDs.Add($sid) }
         }
-        # Iterate through the children of the path (recursive)
+        # Iterate over the children of the path, recursively
         ForEach ($childItem in (Get-ChildItem -LiteralPath $this.Path -Recurse)) {
             # Try to get the item
             Try {
                 $null = Get-Item -LiteralPath $childItem.FullName -ErrorAction Stop
-                # Success; iterate through the object SIDs for this child item's access rules *not including* inherited rules
+                # Success; iterate over the identity references in this item's access rules, excluding inherited rules
                 ForEach ($identityReference in @(($childItem | Get-Acl).Access | Where-Object { $_.IsInherited -eq $false } | ForEach-Object { $_.IdentityReference })) {
+                    # Translate the identity reference to a SID string
                     [String] $sid = $identityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
-                    # Determine if this SID is already found in objectSIDs; and if not, add it
+                    # Determine if objectSIDs lacks this SID; if so, add it
                     If ($this.objectSIDs -NotContains $sid) { $this.objectSIDs.Add($sid) }
                 }
-                # Determine if the write time of this child is more recent than the stored value; and if yes, update newestChildWriteTime
+                # Determine if this item was written after newestChildWriteTime; if so, update it
                 If ($childItem.LastWriteTime -gt $this.newestChildWriteTime) { $this.newestChildWriteTime = $childItem.LastWriteTime }
-                # Determine if this item is a file; and if yes, add its length to totalSizeBytes (a folder has no length of its own)
+                # Determine if this item is a file; if so, add its length to totalSizeBytes (a folder has no length of its own)
                 If ($childItem -is [System.IO.FileInfo]) { $this.totalSizeBytes = $this.totalSizeBytes + $childItem.Length }
-                # Determine the length of this item is greater than or equal to the long path length
+                # Determine if the full path of this item has at least longLength characters
                 If ($childItem.FullName.Length -ge $this.longLength) {
-                    # Item length is greater than or equal to the long length; add to long paths list
+                    # Path is long; add the item to longPaths
                     $this.longPaths.Add($childItem)
                 }
             } Catch {
-                # Failure; add to problem paths list
+                # Failure; record the error on the item and add it to problemPaths
                 Add-Member -InputObject $childItem -MemberType NoteProperty -Name "ErrorMessage" -Value $_
                 $this.problemPaths.Add($childItem)
             }
@@ -92,14 +95,20 @@ Class OZODirectorySummary {
 }
 
 # PRIVATE FUNCTIONS
+
+# Test-OZOFilesReadable function
 Function Test-OZOFilesReadable {
     <#
         .SYNOPSIS
-        Returns True if a path exists and can be read, and otherwise False.
+        Determines whether a path exists and can be read.
         .DESCRIPTION
-        A folder is readable when its contents can be listed, even if it's empty; a file is readable when it can be opened for reading. The check writes nothing. Path is resolved as Get-Item -Path resolves it, so a path that matches more than one item returns False. Not exported.
+        The Test-OZOFilesReadable function returns True if a path exists and can be read, and otherwise False. A folder is readable when its contents can be listed, even if it's empty; a file is readable when it can be opened for reading. The check writes nothing. Path is resolved as Get-Item -Path resolves it, so a path that matches more than one item returns False. The function isn't exported.
         .PARAMETER Path
-        The path to test.
+        Specifies the path to test.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.Boolean. This function returns True if the path is readable, and otherwise False.
     #>
 
     # Parameters
@@ -113,11 +122,12 @@ Function Test-OZOFilesReadable {
         $Item = Get-Item -Path $Path -ErrorAction Stop
         # Determine if the item is a folder
         If ($Item -is [System.IO.DirectoryInfo]) {
-            # Folder; list its contents
+            # Item is a folder; list its contents and return True
             $null = Get-ChildItem -LiteralPath $Item.FullName -ErrorAction Stop
             return $true
+        # ElseIf determine if the item is a file
         } ElseIf ($Item -is [System.IO.FileInfo]) {
-            # Item is a file; open it for reading, letting other programs keep it open
+            # Item is a file; open it for reading, letting other programs keep it open, and return True
             $fileStream = [System.IO.File]::Open($Item.FullName,[System.IO.FileMode]::Open,[System.IO.FileAccess]::Read,[System.IO.FileShare]::ReadWrite)
             $fileStream.Dispose()
             return $true
@@ -126,20 +136,25 @@ Function Test-OZOFilesReadable {
         # Failure; path does not exist or can't be read
         Write-Verbose -Message ($Path + " does not exist or can't be read: " + $_.Exception.Message)
     }
-    # Not a single readable file or folder
+    # Return False; the path is not a single readable file or folder
     return $false
 }
 
+# Write-OZOFilesByteArray function
 Function Write-OZOFilesByteArray {
     <#
         .SYNOPSIS
         Writes bytes to a file, replacing any existing file.
         .DESCRIPTION
-        A one-line wrapper around [System.IO.File]::WriteAllBytes, so the unit tests can replace the write (a static .NET call can't be mocked). Path must be a full file-system path. Not exported.
+        The Write-OZOFilesByteArray function is a one-line wrapper around [System.IO.File]::WriteAllBytes, so that the unit tests can replace the write (a static .NET call can't be mocked). Path must be a full file-system path. The function isn't exported.
         .PARAMETER Path
-        The full path of the file to write.
+        Specifies the full path of the file to write.
         .PARAMETER Bytes
-        The bytes to write.
+        Specifies the bytes to write.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        None. This function returns no output.
     #>
 
     # Parameters
@@ -153,38 +168,52 @@ Function Write-OZOFilesByteArray {
 }
 
 # FUNCTIONS
+
+# Get-OZOChildWriteTime function
 Function Get-OZOChildWriteTime {
     <#
         .SYNOPSIS
-        See description.
+        Gets the newest or oldest write time of the items in a folder.
         .DESCRIPTION
-        Returns the newest or oldest write time for all files within a given path. Returns the newest write time when executed with no parameters.
+        The Get-OZOChildWriteTime function returns the newest last write time of the files and subfolders in a folder, searching all its subfolders, or the oldest when you use the Oldest parameter. The folder's own write time isn't included, and hidden and system items are skipped. If the path doesn't exist, can't be read, or has no items that aren't hidden or system, the function returns 1970-01-01 00:00:00, with or without Oldest.
         .PARAMETER Oldest
-        Return the oldest date time.
+        Returns the oldest write time instead of the newest.
         .PARAMETER Path
-        The path to inspect. Defaults to the current directory. If Path is invalid or inaccessible, the script returns a datetime object representing 1970-01-01 00:00:00.
+        Specifies the folder to inspect. The default is the current location.
+        .PARAMETER WhatIf
+        Shows what would happen if the function runs. The function changes nothing, so this parameter has no effect; it's kept so that scripts written for earlier versions keep working.
+        .PARAMETER Confirm
+        Prompts you for confirmation before running the function. The function changes nothing and never prompts, so this parameter has no effect; it's kept so that scripts written for earlier versions keep working.
         .EXAMPLE
-        Get-OZOChildWriteTime -Path (Join-Path -Path $Env:USERPROFILE -ChildPath "Git")
-        Saturday, February 15, 2025 17:44:45
+        Get-OZOChildWriteTime -Path $PSHOME
+        This command gets the newest write time of the files and folders in the PowerShell installation folder.
         .EXAMPLE
-        Get-OZOChildWriteTime -Path (Join-Path -Path $Env:USERPROFILE -ChildPath "Git") -Oldest
-        Friday, February 9, 2024 18:03:56
+        Get-OZOChildWriteTime -Path $PSHOME -Oldest
+        This command gets the oldest write time of the files and folders in the PowerShell installation folder.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.DateTime. This function returns the newest or oldest write time, or 1970-01-01 00:00:00 if the path can't be read or has no items.
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Get-OZOChildWriteTime.md
+        .NOTES
+        Folders under Path that can't be read are written to the error stream and skipped. Characters such as [ and ] in Path are treated as wildcard characters.
     #>
+
+    # Parameters
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Read-only function; SupportsShouldProcess is kept only so that callers passing -WhatIf or -Confirm, which version 1.1.0 accepted, keep working.')]
     [CmdLetBinding(SupportsShouldProcess = $true)]
     [OutputType([DateTime])]
     Param(
-        [Parameter(Mandatory=$false,HelpMessage="Return the oldest write time")][Switch]$Oldest,
-        [Parameter(Mandatory=$false,HelpMessage="The path to inspect")][String]$Path = (Get-Location)
+        [Parameter(Mandatory=$false,HelpMessage="Returns the oldest write time instead of the newest.")][Switch]$Oldest,
+        [Parameter(Mandatory=$false,HelpMessage="Specifies the folder to inspect. The default is the current location.")][String]$Path = (Get-Location)
     )
-    # Get datetime objects
+    # Set starting values: 1970-01-01 for the newest write time, and now for the oldest
     [DateTime] $newestChildWriteTime = (Get-Date -Year 1970 -Month 01 -Day 01 -Hour 00 -Minute 00 -Second 00)
     [DateTime] $oldestChildWriteTime = (Get-Date)
-    # Determine if the path is valid
+    # Determine if the path exists and is readable
     If ((Test-OZOPath -Path $Path) -eq $true) {
-        # Iterate through the children of the path
+        # Path exists and is readable; iterate over its children, recursively
         ForEach ($childItem in (Get-ChildItem -Recurse -Path $Path)) {
             # Determine if the write time is newer than the current newestChildWriteTime
             If ($childItem.LastWriteTime -gt $newestChildWriteTime) {
@@ -199,230 +228,306 @@ Function Get-OZOChildWriteTime {
         }
         # Determine if Oldest was specified
         If ($Oldest -eq $true) {
-            # Oldest was specified; return with oldestChildWriteTime
+            # Oldest was specified; return oldestChildWriteTime
             return $oldestChildWriteTime
         } Else {
-            # Oldest was not specified; return with newestChildWriteTime
+            # Oldest was not specified; return newestChildWriteTime
             return $newestChildWriteTime
         }
     } Else {
-        # Path is invalid; return datetime object representing 1970-01-01 00:00:00
+        # Path does not exist or is not readable; return 1970-01-01 00:00:00
         return $newestChildWriteTime
     }
 }
 
+# Get-OZODirectorySummary function
 Function Get-OZODirectorySummary {
     <#
         .SYNOPSIS
-        See description.
+        Gets a summary of a folder and everything under it.
         .DESCRIPTION
-        Returns an OZODirectorySummary object.
+        The Get-OZODirectorySummary function returns an OZODirectorySummary object that summarises a folder and everything under it: the total size of its files in bytes, the newest last write time, the items whose full path has at least LongLength characters, the items that couldn't be read, and the security identifiers (SIDs) in the access rules of the folder and in the explicit (not inherited) access rules of the items under it. Hidden and system items are skipped. If an access rule on the folder itself names an identity that can't be translated to a SID, such as ALL APPLICATION PACKAGES on folders under Program Files or Windows, the function writes a MethodInvocationException error and returns no object. Check the object's Validates property first: if it is False, the path doesn't exist or can't be read, an Error event naming the path was written to the event log, and the other properties keep their default values.
         .PARAMETER LongLength
-        Number of characters in a long path. Defaults to 256.
+        Specifies the number of characters from which a full path counts as long. The default is 256.
         .PARAMETER Path
-        The path to inspect.
+        Specifies the folder to summarise.
         .EXAMPLE
-        $ozoDirectorySummary = (Get-OZODirectorySummary -Path "C:\Temp")
+        Get-OZODirectorySummary -Path (Join-Path -Path $env:TEMP -ChildPath "OZOFiles-Docs-Example")
+        This command summarises the OZOFiles-Docs-Example folder in the temporary folder, and everything under it.
+        .EXAMPLE
+        (Get-OZODirectorySummary -Path (Join-Path -Path $env:TEMP -ChildPath "OZOFiles-Docs-Example") -LongLength 80).longPaths | Select-Object -ExpandProperty FullName
+        This command lists the items under the OZOFiles-Docs-Example folder whose full path has 80 characters or more.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        OZODirectorySummary. This function returns an OZODirectorySummary object.
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Get-OZODirectorySummary.md
+        .NOTES
+        When the path doesn't exist or can't be read, an Error event that contains the path is written through OZOLogger: to the One Zero One provider when it is available, and otherwise to the Microsoft-Windows-PowerShell provider with event ID 4100. Folders under Path that can't be listed are written to the error stream and skipped. Characters such as [ and ] in Path are treated as wildcard characters.
     #>
+
+    # Parameters
     [CmdLetBinding()] Param (
-        [Parameter(Mandatory=$false,HelpMessage="Number of characters in a long path")][Int32]$LongLength = 256,
-        [Parameter(Mandatory=$true,HelpMessage="Path to inspect")][String]$Path
+        [Parameter(Mandatory=$false,HelpMessage="Specifies the number of characters from which a full path counts as long. The default is 256.")][Int32]$LongLength = 256,
+        [Parameter(Mandatory=$true,HelpMessage="Specifies the folder to summarise.")][String]$Path
     )
+    # Create an OZODirectorySummary object and return it
     return [OZODirectorySummary]::new($LongLength,$Path)
 }
 
+# Get-OZOFileIsLocked function
 Function Get-OZOFileIsLocked {
     <#
         .SYNOPSIS
-        See description.
+        Determines whether a file is locked, so that it can't be opened for writing.
         .DESCRIPTION
-        Returns True if the Path is locked or False if the path is not locked, does not exist, is not accessible, is read-only, or is a directory.
+        The Get-OZOFileIsLocked function tries to open each file for writing, closes it straight away, and returns True if the file can't be opened, which usually means that another process has it open. It returns False when the file opens, for a folder, and for a path that doesn't exist or whose item can't be read. A read-only file, or a file that you don't have permission to write, also returns True. The function returns one Boolean for each path, in order, whether the paths come from the Path parameter or the pipeline.
         .PARAMETER Path
-        The path of the file to inspect.
+        Specifies the paths of the files to check. You can pipe strings, or file objects such as the output of Get-ChildItem, to this parameter.
         .EXAMPLE
-        Get-OZOFileIsLocked -Path "C:\Temp\test.txt"
-        False
+        Get-OZOFileIsLocked -Path (Join-Path -Path $env:TEMP -ChildPath "example.txt")
+        This command returns True if example.txt in the temporary folder can't be opened for writing, for example because another process has it open, and otherwise False.
+        .EXAMPLE
+        Get-ChildItem -Path $env:TEMP -File | Get-OZOFileIsLocked
+        This command returns one Boolean for each file in the temporary folder, in the order that Get-ChildItem lists them.
+        .INPUTS
+        System.String[]. You can pipe paths to this function.
+        .INPUTS
+        System.IO.FileInfo. You can pipe objects that have a FullName or PSPath property, such as the output of Get-ChildItem, to this function.
+        .OUTPUTS
+        System.Boolean. This function returns True for each file that can't be opened for writing, and otherwise False.
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Get-OZOFileIsLocked.md
+        .NOTES
+        Characters such as [ and ] in Path are treated as wildcard characters.
     #>
 
     # Parameters
     [CmdletBinding()]
     [OutputType([Boolean])]
     Param(
-        [Parameter(Mandatory=$true,ValueFromPipeline=$true,ValueFromPipelineByPropertyName=$true)][Alias("FullName","PSPath")][String[]]$Path
+        [Parameter(Mandatory=$true,ValueFromPipeline=$true,ValueFromPipelineByPropertyName=$true,HelpMessage="Specifies the paths of the files to check. You can pipe strings, or file objects such as the output of Get-ChildItem, to this parameter.")][Alias("FullName","PSPath")][String[]]$Path
     )
+    # Process each path from the parameter or the pipeline
     Process {
-        # Iterate through the paths; return one result for each
+        # Iterate over the paths; return one result for each
         ForEach ($pathElement in $Path) {
             # Try to get the item
             Try {
                 $Item = (Get-Item -Path $pathElement -ErrorAction Stop)
-                # Success; determine if Item is a file
+                # Success; determine if the item is a file
                 If ($Item.PSIsContainer -eq $false) {
-                    # Item is a file; try to open it
+                    # Item is a file; try to open it for writing
                     Try {
                         $fileStream = [System.IO.File]::Open($Item.FullName,"Open","Write")
                         $fileStream.Close()
                         $fileStream.Dispose()
-                        # Success
+                        # Success; the file is not locked
                         $false
                     } Catch {
-                        # Failure
+                        # Failure; the file is locked or can't be opened for writing
                         $true
                     }
                 } Else {
-                    # Item is a directory
+                    # Item is a folder; a folder is never locked
                     $false
                 }
             } Catch {
-                # Failure
+                # Failure; the path does not exist or can't be read
                 $false
             }
         }
     }
 }
 
+# Get-OZOFileToBase64 function
 Function Get-OZOFileToBase64 {
     <#
         .SYNOPSIS
-        See description.
+        Converts the contents of a file to a Base64 string.
         .DESCRIPTION
-        Returns a Base-64 string representing a valid file, or "File not found" if the file does not exist or cannot be read.
+        The Get-OZOFileToBase64 function reads a file and returns its contents as a Base64 string. If the path doesn't exist, is a folder, matches more than one item, or names a file that can't be read, the function returns the string "File not found" instead, which isn't valid Base64. An empty file returns an empty string. The function returns one string for each path piped to it.
         .PARAMETER Path
-        The path to the file to convert to a base-64 string.
+        Specifies the path of the file to convert. You can pipe a path to this parameter.
+        .PARAMETER WhatIf
+        Shows what would happen if the function runs. The function changes nothing, so this parameter has no effect; it's kept so that scripts written for earlier versions keep working.
+        .PARAMETER Confirm
+        Prompts you for confirmation before running the function. The function changes nothing and never prompts, so this parameter has no effect; it's kept so that scripts written for earlier versions keep working.
         .EXAMPLE
-        Get-OZOFileToBase64 -Path .\README.md
-        IyBPWk8gUG93ZXJTaGVsbCBNb2R1bGUgSW5zdGFsbGF... <snip>
+        Get-OZOFileToBase64 -Path "C:\Windows\win.ini"
+        This command returns the contents of win.ini as a Base64 string.
+        .EXAMPLE
+        "C:\Windows\win.ini", "C:\NoSuchFile.txt" | Get-OZOFileToBase64
+        This command returns a Base64 string for win.ini, and then "File not found" for the file that doesn't exist.
+        .INPUTS
+        System.String. You can pipe a path to this function.
+        .OUTPUTS
+        System.String. This function returns the Base64 string, or "File not found".
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Get-OZOFileToBase64.md
+        .NOTES
+        The whole file is read into memory. Characters such as [ and ] in Path are treated as wildcard characters.
     #>
+
+    # Parameters
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Read-only function; SupportsShouldProcess is kept only so that callers passing -WhatIf or -Confirm, which version 1.1.0 accepted, keep working.')]
     [CmdLetBinding(SupportsShouldProcess = $true)]
     [OutputType([String])]
     Param(
-        [Parameter(Mandatory=$true,HelpMessage="The path to the file to convert to a base-64 string",ValueFromPipeline=$true)][String]$Path
+        [Parameter(Mandatory=$true,HelpMessage="Specifies the path of the file to convert. You can pipe a path to this parameter.",ValueFromPipeline=$true)][String]$Path
     )
+    # Process each path from the parameter or the pipeline
     Process {
-        # Result for a path that isn't a readable file
+        # Control variable; "File not found" unless the file is read
         [String] $Result = "File not found"
         # Try to get the item and read it
         Try {
             $Item = Get-Item -Path $Path -ErrorAction Stop
             # Determine if the item is a single file
             If ($Item -is [System.IO.FileInfo]) {
-                # File; convert it to a base-64 string, reading it by its file-system path (.NET doesn't know PowerShell drives or locations)
+                # Item is a file; convert it to Base64, reading it by its file-system path because .NET doesn't know PowerShell drives or locations
                 $Result = [System.Convert]::ToBase64String([System.IO.File]::ReadAllBytes($Item.FullName))
             }
+            # Success
         } Catch {
             # Failure; path does not exist or can't be read
             Write-Verbose -Message ($Path + " does not exist or can't be read: " + $_.Exception.Message)
         }
-        # Return the base-64 string, or "File not found"
+        # Return the Base64 string or "File not found"
         return $Result
     }
 }
 
+# Set-OZOBase64ToFile function
 Function Set-OZOBase64ToFile {
     <#
         .SYNOPSIS
-        See description.
+        Decodes a Base64 string and writes the bytes to a file.
         .DESCRIPTION
-        Writes a base-64 string to disk as a file. Returns _True_ on success and otherwise _False_.
+        The Set-OZOBase64ToFile function decodes a Base64 string and writes the bytes to a file, replacing the file if it exists. A relative path or a bare file name is resolved against the current PowerShell location, and PowerShell drive paths are accepted. The folder must already exist. The function returns True if the file exists after the write, and False if the folder doesn't exist or isn't writable. With WhatIf, or when you decline Confirm, it neither checks the folder nor writes, and returns no output. If Base64 isn't a valid Base64 string, nothing is written and a MethodInvocationException error (wrapping a FormatException) is raised: inside a try block, or with -ErrorAction Stop, it stops the function and can be caught; otherwise, the function continues and returns False, or True if a file already exists at Path, which is left unchanged.
         .PARAMETER Base64
-        The base-64 string to convert.
+        Specifies the Base64 string to decode. You can pipe a string to this parameter.
         .PARAMETER Path
-        The output file path. If the file exists, it will be overwritten.
+        Specifies the path of the file to write. An existing file is replaced.
+        .PARAMETER WhatIf
+        Shows what would happen if the function runs. The function doesn't check the folder or write the file, and returns no output.
+        .PARAMETER Confirm
+        Prompts you for confirmation before writing the file.
         .EXAMPLE
-        Set-OZOBase64ToFile -Base64 "IyBPWk8gUG93ZXJTaGVsbCBNb2R1bGUgSW5zdGFsbGF..." -Path .\README.md
-        True
+        Set-OZOBase64ToFile -Base64 "T1pPDQo=" -Path (Join-Path -Path $env:TEMP -ChildPath "OZOFiles-Example.txt")
+        This command writes the text OZO, followed by a line break, to OZOFiles-Example.txt in the temporary folder, and returns True.
+        .EXAMPLE
+        Get-OZOFileToBase64 -Path "C:\Windows\win.ini" | Set-OZOBase64ToFile -Path (Join-Path -Path $env:TEMP -ChildPath "win-copy.ini")
+        This command copies win.ini to the temporary folder by way of a Base64 string, and returns True.
+        .INPUTS
+        System.String. You can pipe a Base64 string to this function.
+        .OUTPUTS
+        System.Boolean. This function returns True if the file exists after the write, and False if the folder doesn't exist or isn't writable. It returns no output with WhatIf, or when you decline Confirm.
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Set-OZOBase64ToFile.md
+        .NOTES
+        To check that the folder is writable, the function creates and removes a temporary file in it, which updates the folder's last write time. If the write fails but something already exists at Path (for example, a file that another process has locked, or a folder), the function writes an error and still returns True.
     #>
+
+    # Parameters
     [CmdLetBinding(SupportsShouldProcess = $true)]
     [OutputType([Boolean])]
     Param(
-        [Parameter(Mandatory=$true,HelpMessage="The base-64 string",ValueFromPipeline=$true)][String]$Base64,
-        [Parameter(Mandatory=$true,HelpMessage="The output file path")][String]$Path
+        [Parameter(Mandatory=$true,HelpMessage="Specifies the Base64 string to decode. You can pipe a string to this parameter.",ValueFromPipeline=$true)][String]$Base64,
+        [Parameter(Mandatory=$true,HelpMessage="Specifies the path of the file to write. An existing file is replaced.")][String]$Path
     )
+    # Process each string from the parameter or the pipeline
     Process {
-        # Resolve Path to a full file-system path against the PowerShell location (not the process's working directory), and split the directory from it
+        # Resolve Path against the PowerShell location, not the process's working directory; get its folder
         [String] $fullPath  = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
         [String] $Directory = [System.IO.Path]::GetDirectoryName($fullPath)
-        # Determine if the caller wants the file written (False with -WhatIf, or when the caller declines -Confirm)
+        # Determine if ShouldProcess confirms writing the file; it doesn't with -WhatIf, or when the caller declines -Confirm
         If ($PSCmdlet.ShouldProcess($fullPath,"Write the decoded base-64 string")) {
-            # Determine if the directory exists and is writable; the probe runs only after ShouldProcess, so it never prompts
+            # ShouldProcess confirms; determine if the folder exists and is writable, without passing on -WhatIf or -Confirm, so the check never prompts
             If ((Test-OZOPath -Path $Directory -Writable -WhatIf:$false -Confirm:$false) -eq $true) {
-                # Directory is writable; write the file
+                # Folder is writable; decode the string and write the file
                 Write-OZOFilesByteArray -Path $fullPath -Bytes ([Convert]::FromBase64String($Base64))
                 # Determine if the file exists
                 If ((Test-Path -LiteralPath $fullPath) -eq $true) {
-                    # File exists
+                    # File exists; return True
                     return $true
                 } Else {
-                    # File does not exist
+                    # File does not exist; return False
                     return $false
                 }
             } Else {
-                # Directory does not exist or is not writable
+                # Folder does not exist or is not writable; return False
                 return $false
             }
         }
     }
 }
 
+# Test-OZOPath function
 Function Test-OZOPath {
     <#
         .SYNOPSIS
-        See description.
+        Determines whether a path exists and is readable, or is writable.
         .DESCRIPTION
-        Determines if a path exists and is readable. Optionally tests if the path is writable.
+        The Test-OZOPath function returns True if a path exists and is readable, and otherwise False. With the Writable parameter, it returns True if the path is writable instead. For a folder, readable means that it holds at least one item that isn't hidden or system, so an empty folder returns False; writable means that a temporary file could be created and removed in it. For a file, the results don't match real access: a file that isn't read-only is readable but not writable, and a read-only file is writable but not readable. These results are kept so that existing scripts keep working; see Known issues in the documentation. The function returns one Boolean for each path piped to it.
         .PARAMETER Path
-        The path to test. Returns TRUE if the path exists and is readable and otherwise returns FALSE.
+        Specifies the path to test. You can pipe a path to this parameter.
         .PARAMETER Writable
-        Determines if the path is writable. Returns TRUE if the path is writable and otherwise returns FALSE.
+        Tests whether the path is writable, instead of whether it is readable.
+        .PARAMETER WhatIf
+        Shows what would happen if the function runs. With Writable, the function creates no temporary file and returns False.
+        .PARAMETER Confirm
+        Prompts you for confirmation before running the function. With Writable, it asks before creating and before removing its temporary file.
         .EXAMPLE
-        Test-OZOPath -Path "C:\Windows\notepad.exe"
-        True
+        Test-OZOPath -Path $env:TEMP -Writable
+        This command returns True if a file can be created in the temporary folder.
         .EXAMPLE
-        Test-OZOPath -Path "C:\Windows\notepad.exe" -Writable
-        False
+        Test-OZOPath -Path "C:\NoSuchFolder"
+        This command returns False, because the folder doesn't exist.
+        .INPUTS
+        System.String. You can pipe a path to this function.
+        .OUTPUTS
+        System.Boolean. This function returns True if the path is readable (or, with Writable, writable), and otherwise False.
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Test-OZOPath.md
+        .NOTES
+        Testing a folder with Writable creates and removes a temporary file in it, which updates the folder's last write time. Characters such as [ and ] in Path are treated as wildcard characters.
     #>
+
+    # Parameters
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'SupportsShouldProcess is kept so that callers passing -WhatIf or -Confirm, which version 1.1.0 accepted, keep working; the writability probe honours them through New-Item.')]
     [CmdLetBinding(SupportsShouldProcess = $true)]
     [OutputType([Boolean])]
     Param(
-        [Parameter(Mandatory=$true,HelpMessage="The path to test",ValueFromPipeline=$true)][String]$Path,
-        [Parameter(Mandatory=$false,HelpMessage="Test if Path is writable")][Switch]$Writable
+        [Parameter(Mandatory=$true,HelpMessage="Specifies the path to test. You can pipe a path to this parameter.",ValueFromPipeline=$true)][String]$Path,
+        [Parameter(Mandatory=$false,HelpMessage="Tests whether the path is writable, instead of whether it is readable.")][Switch]$Writable
     )
+    # Process each path from the parameter or the pipeline
     Process {
-        # Booleans for readable and writable
+        # Control variables for readable and writable
         [Boolean] $isReadable = $false
         [Boolean] $isWritable = $false
-        # Object to hold path properties
+        # Declare the item that holds the properties of the path
         [System.IO.FileSystemInfo] $Item = $null
         # Try to get the item
         Try {
             $Item = Get-Item -Path $Path -ErrorAction Stop
-            # Success; Determine if path is a File
+            # Success; determine if the path is a file
             If ((Test-Path -Path $Path -PathType Leaf -ErrorAction SilentlyContinue) -eq $true) {
-                # File; if not read only, set readable and writable
+                # Path is a file; readable means not read-only, and writable means read-only (inverted; kept for compatibility)
                 $isReadable = -Not $Item.IsReadOnly
                 $isWritable = $Item.IsReadOnly
             } Else {
-                # Directory; set readable
+                # Path is a folder; set readable if it lists at least one item that is not hidden or system
                 $isReadable = [Boolean](Get-ChildItem -Path $Path -ErrorAction SilentlyContinue)
-                # Determine if Writable was specified; the probe file is written only when it is
+                # Determine if Writable was specified; only then write a probe file
                 If ($Writable -eq $true) {
-                    # Writable was specified; try to write a file
+                    # Writable was specified; build a probe file path with a random name and try to create and remove it
                     [String] $TestPath = (Join-Path -Path $Path -ChildPath (New-Guid).Guid)
                     Try {
                         New-Item -ItemType File -Path $TestPath -ErrorAction Stop | Out-Null
-                        # Success; set writable to True and clean up
+                        # Success; set writable to True and remove the probe file
                         $isWritable = $true
                         Remove-Item -Path $TestPath -ErrorAction Stop
                     } Catch {
@@ -432,19 +537,20 @@ Function Test-OZOPath {
                 }
             }
         } Catch {
-            # Failure; path does not exist or is not accessible; set readable and writable
+            # Failure; path does not exist or is not accessible, so set readable and writable to False
             $isReadable = $false
             $isWritable = $false
         }
         # Determine if Writable was specified
         If ($Writable -eq $true) {
-            # return Writable
+            # Writable was specified; return writable
             return $isWritable
         } Else {
-            # return Readable
+            # Writable was not specified; return readable
             return $isReadable
         }
     }
 }
 
+# Export the public functions
 Export-ModuleMember -Function Get-OZOChildWriteTime,Get-OZODirectorySummary,Get-OZOFileIsLocked,Get-OZOFileToBase64,Set-OZOBase64ToFile,Test-OZOPath
