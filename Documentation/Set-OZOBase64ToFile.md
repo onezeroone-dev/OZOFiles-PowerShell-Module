@@ -23,6 +23,8 @@ The `Set-OZOBase64ToFile` function decodes a Base64 string and writes the bytes 
 
 A relative path or a bare file name is resolved against the current PowerShell location (the one `Get-Location` shows), and PowerShell drive paths are accepted. The folder must already exist.
 
+The function writes only to ordinary file-system paths. It returns False and writes nothing for a path outside the file system (such as `HKCU:\` or `Variable:\`), a path that isn't rooted, a `\\?\` or `\\.\` device path, or a path with no folder.
+
 The function returns:
 
 | Result | When |
@@ -226,8 +228,13 @@ This function returns True if the file was written, and False if the folder does
 
 ## Notes
 
-- To check that the folder is writable, the function creates and removes a temporary file in it, which updates the folder's last write time.
+- To check that the folder is writable, the function creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time.
 - The file is replaced without a prompt, unless you use `Confirm`.
+- Don't run it in an elevated session against a folder that other users can write to: a link or junction that someone places there can redirect the write to another location.
+
+### Known issues
+
+- For an alternate data stream (`file.txt:stream`), PowerShell 7 writes the stream and returns True, while Windows PowerShell 5.1 writes a `NotSupportedException` error and returns False. This difference is kept unchanged for now.
 
 ## Related Links
 

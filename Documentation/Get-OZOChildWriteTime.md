@@ -19,9 +19,9 @@ Get-OZOChildWriteTime
 
 ## Description
 
-The `Get-OZOChildWriteTime` function returns the newest last write time of the files and subfolders in a folder, searching all its subfolders, or the oldest when you use the `Oldest` parameter. The folder's own write time isn't included, and hidden and system items are skipped.
+The `Get-OZOChildWriteTime` function returns the newest last write time of the files and subfolders in a folder, searching all its subfolders, or the oldest when you use the `Oldest` parameter. The folder's own write time isn't included, and hidden items are skipped.
 
-If the path doesn't exist, can't be read, or has no items that aren't hidden or system, the function returns 1970-01-01 00:00:00, with or without `Oldest`.
+If the path doesn't exist, can't be read, or has no items that aren't hidden, the function returns 1970-01-01 00:00:00, with or without `Oldest`.
 
 ## Examples
 
@@ -192,8 +192,8 @@ This function returns the newest or oldest write time, or 1970-01-01 00:00:00 if
 
 These results are kept unchanged for now, so that existing scripts keep working:
 
-- Hidden and system items are skipped, so their write times aren't counted.
-- A folder that is empty, or holds only hidden or system items, returns 1970-01-01 00:00:00, as a folder that doesn't exist does.
+- Hidden items are skipped, so their write times aren't counted. System items that aren't also hidden are counted.
+- A folder that is empty, or holds only hidden items, returns 1970-01-01 00:00:00, as a folder that doesn't exist does.
 - Characters such as `[` and `]` in `Path` are treated as wildcard characters, so a folder whose name contains them may not be found.
 
 ## Related Links

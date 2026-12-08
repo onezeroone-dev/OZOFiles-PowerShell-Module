@@ -1,24 +1,9 @@
 # OZOFiles PowerShell Module Change Log
 
 ## Upgrading from version 1.1.0 or earlier
-The next release after version 1.1.0 will be signed with a new code-signing certificate, `CN=Lievertz Andrew Hubert` (issued by Sectigo). Version 1.1.0 and earlier were signed with `CN=Andrew Lievertz` (issued by SSL.com); that certificate expired on 2025-11-16, but its signatures stay valid through their timestamps. Because the publisher changed, `Install-Module` and `Update-Module` refuse to replace an installed version 1.1.0 or earlier: the error says the new version "is not catalog signed" and suggests `-SkipPublisherCheck`. This is PowerShellGet's guard against another publisher taking over a module, and it applies to the module's dependencies in the same way.
+Version 1.2.0 and later are signed with a new code-signing certificate, `CN=Lievertz Andrew Hubert` (issued by Sectigo). Version 1.1.0 and earlier were signed with `CN=Andrew Lievertz` (issued by SSL.com); that certificate expired on 2025-11-16, but its signatures stay valid through their timestamps.
 
-To upgrade, either uninstall the older versions first:
-
-```powershell
-Uninstall-Module -Name OZOFiles -AllVersions
-Install-Module -Name OZOFiles
-```
-
-Or check the new version's signature first, and then install it with the publisher check skipped:
-
-```powershell
-Save-Module -Name OZOFiles -Path "$env:TEMP\OZOFiles-Check"
-Get-ChildItem -Path "$env:TEMP\OZOFiles-Check\OZOFiles" -Filter '*.psm1' -Recurse | Get-AuthenticodeSignature | Format-List -Property Status, SignerCertificate
-Install-Module -Name OZOFiles -SkipPublisherCheck
-```
-
-Skip the check only when the `Status` is `Valid` and the signer is `CN=Lievertz Andrew Hubert`.
+Versions signed with the new certificate can't be installed over older ones with `Install-Module` or `Update-Module`: the error says the Authenticode issuer of the new version doesn't match the installed one (for OZOLogger 1.2.0, that it "is not catalog signed"). This is PowerShellGet's guard against another publisher taking over a module. Follow [Verified upgrade](Documentation/Verified-Upgrade.md): it saves the module and its dependencies, checks every file's signature against the certificate thumbprints, and installs exactly the files it checked. If you already installed a new version another way, its steps 1 and 4 check what you installed.
 
 ## Versions
 |Date|Version|Comment|

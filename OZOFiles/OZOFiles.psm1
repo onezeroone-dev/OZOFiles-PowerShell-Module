@@ -57,7 +57,7 @@ Class OZODirectorySummary {
     Hidden [Void] GetDirectorySummary() {
         # Start newestChildWriteTime at the last write time of the path itself
         $this.newestChildWriteTime = (Get-Item -LiteralPath $this.Path).LastWriteTime
-        # Iterate over the SIDs in the access rules of the path, including inherited rules (not recursive); reading the rules as SIDs needs no translation, which fails for some identities such as ALL APPLICATION PACKAGES
+        # Iterate over the SIDs in the access rules of the path, including inherited rules; read as SIDs, since translating fails for identities such as ALL APPLICATION PACKAGES
         ForEach ($identityReference in @((Get-Item -LiteralPath $this.Path | Get-Acl).GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference })) {
             # Get the SID string
             [String] $sid = $identityReference.Value
@@ -69,7 +69,7 @@ Class OZODirectorySummary {
             # Try to get the item
             Try {
                 $null = Get-Item -LiteralPath $childItem.FullName -ErrorAction Stop
-                # Success; iterate over the SIDs in this item's access rules, excluding inherited rules, read as SIDs so that no translation can fail
+                # Success; iterate over the SIDs in this item's explicit access rules, read as SIDs so no translation can fail
                 ForEach ($identityReference in @(($childItem | Get-Acl).GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference })) {
                     # Get the SID string
                     [String] $sid = $identityReference.Value
@@ -146,7 +146,7 @@ Function New-OZOFilesProbeFile {
         .SYNOPSIS
         Creates a temporary file that the system deletes as soon as it is closed.
         .DESCRIPTION
-        The New-OZOFilesProbeFile function tests whether a file can be created at LiteralPath: it creates the file with FileMode CreateNew (so an existing file is never opened or changed) and FileOptions DeleteOnClose, and closes it at once, so nothing is left behind, even in a folder where files can be created but not deleted (there, the create fails). LiteralPath must be a full file-system path; it is used as it is, so brackets aren't wildcards. With WhatIf, or when the caller declines Confirm, nothing is created and the function returns False. If the file can't be created, the function raises the error as a terminating error for the calling statement. Test-OZOPath uses it; it is a wrapper around a static .NET call so that the unit tests can guard it. The function isn't exported.
+        The New-OZOFilesProbeFile function tests whether a file can be created at LiteralPath: it creates the file with FileMode CreateNew (so an existing file is never opened or changed) and FileOptions DeleteOnClose, and closes it at once, so nothing is left behind, even in a folder where files can be created but not deleted. LiteralPath must be a full file-system path; it is used as it is, so brackets aren't wildcards. With WhatIf, or when the caller declines Confirm, nothing is created and the function returns False. If the file can't be created, the function raises the error as a terminating error for the calling statement. Test-OZOPath uses it; it is a wrapper around a static .NET call so that the unit tests can guard it. The function isn't exported.
         .PARAMETER LiteralPath
         Specifies the full path of the temporary file. The file must not exist.
         .PARAMETER WhatIf
@@ -165,7 +165,7 @@ Function New-OZOFilesProbeFile {
     Param(
         [Parameter(Mandatory=$true)][String]$LiteralPath
     )
-    # Determine if ShouldProcess confirms creating the file; it doesn't with -WhatIf (passed on from Test-OZOPath), or when the caller declines -Confirm
+    # Determine if ShouldProcess confirms creating the file; it doesn't with -WhatIf from Test-OZOPath, or when the caller declines -Confirm
     If ($PSCmdlet.ShouldProcess($LiteralPath,"Create and delete a temporary file")) {
         # ShouldProcess confirms; try to create the file and close it, which deletes it
         Try {
@@ -225,7 +225,7 @@ Function Get-OZOChildWriteTime {
         .SYNOPSIS
         Gets the newest or oldest write time of the items in a folder.
         .DESCRIPTION
-        The Get-OZOChildWriteTime function returns the newest last write time of the files and subfolders in a folder, searching all its subfolders, or the oldest when you use the Oldest parameter. The folder's own write time isn't included, and hidden and system items are skipped. If the path doesn't exist, can't be read, or has no items that aren't hidden or system, the function returns 1970-01-01 00:00:00, with or without Oldest.
+        The Get-OZOChildWriteTime function returns the newest last write time of the files and subfolders in a folder, searching all its subfolders, or the oldest when you use the Oldest parameter. The folder's own write time isn't included, and hidden items are skipped. If the path doesn't exist, can't be read, or has no items that aren't hidden, the function returns 1970-01-01 00:00:00, with or without Oldest.
         .PARAMETER Oldest
         Returns the oldest write time instead of the newest.
         .PARAMETER Path
@@ -296,7 +296,7 @@ Function Get-OZODirectorySummary {
         .SYNOPSIS
         Gets a summary of a folder and everything under it.
         .DESCRIPTION
-        The Get-OZODirectorySummary function returns an OZODirectorySummary object that summarises a folder and everything under it: the total size of its files in bytes, the newest last write time, the items whose full path has at least LongLength characters, the items that couldn't be read, and the security identifiers (SIDs) in the access rules of the folder and in the explicit (not inherited) access rules of the items under it. Hidden and system items are skipped. Check the object's Validates property first: if it is False, the path doesn't exist or can't be read, an Error event naming the path was written to the event log, and the other properties keep their default values.
+        The Get-OZODirectorySummary function returns an OZODirectorySummary object that summarises a folder and everything under it: the total size of its files in bytes, the newest last write time, the items whose full path has at least LongLength characters, the items that couldn't be read, and the security identifiers (SIDs) in the access rules of the folder and in the explicit (not inherited) access rules of the items under it. Hidden items are skipped. Check the object's Validates property first: if it is False, the path doesn't exist or can't be read, an Error event naming the path was written to the event log, and the other properties keep their default values.
         .PARAMETER LongLength
         Specifies the number of characters from which a full path counts as long. The default is 256.
         .PARAMETER Path
@@ -477,7 +477,7 @@ Function Set-OZOBase64ToFile {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Set-OZOBase64ToFile.md
         .NOTES
-        To check that the folder is writable, the function creates and removes a temporary file in it, which updates the folder's last write time.
+        To check that the folder is writable, the function creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Paths outside the file system (such as HKCU:\ or Variable:\), paths that aren't rooted, \?\ and \.\ device paths, and paths with no folder return False and write nothing. For an alternate data stream (file.txt:stream), PowerShell 7 writes the stream and returns True, while Windows PowerShell 5.1 writes a NotSupportedException error and returns False. Don't run this function elevated against a folder that other users can write to: a link or junction placed there can redirect the write.
     #>
 
     # Parameters
@@ -497,18 +497,20 @@ Function Set-OZOBase64ToFile {
         If ($PSCmdlet.ShouldProcess($fullPath,"Write the decoded base-64 string")) {
             # ShouldProcess confirms; get the folder of a file-system path that is rooted and isn't a \\?\ or \\.\ device path
             [String] $Directory = $null
+            # Determine if Path is an ordinary file-system path
             If ($null -ne $fileProvider -and $fileProvider.Name -eq "FileSystem" -and $fullPath -notmatch '^\\\\[?.]\\' -and [System.IO.Path]::IsPathRooted($fullPath) -eq $true) {
+                # Path is an ordinary file-system path; get its folder
                 $Directory = [System.IO.Path]::GetDirectoryName($fullPath)
             }
             # Determine if there is no such folder (another provider such as the registry, a device path, or a root folder)
             If ([String]::IsNullOrEmpty($Directory) -eq $true) {
-                # Not an ordinary file-system path; write nothing and return False
+                # Path has no such folder; write nothing and return False
                 Write-Verbose -Message ($Path + " is not a file path that this function writes to.")
                 return $false
             }
-            # Determine if the folder exists and is writable, testing its path literally (escaped, because Test-OZOPath treats wildcard characters as wildcards), and without passing on -WhatIf or -Confirm, so the check never prompts
+            # Determine if the folder exists and is writable; escape it so it's literal, and never pass on -WhatIf or -Confirm
             If ((Test-OZOPath -Path ([System.Management.Automation.WildcardPattern]::Escape($Directory)) -Writable -WhatIf:$false -Confirm:$false) -eq $true) {
-                # Folder is writable; decode the string and write the file; if decoding or writing fails, the error ends this statement and writtenFile stays False (inside a caller's try, or with -ErrorAction Stop, the error stops the function instead)
+                # Folder is writable; decode and write the file, leaving writtenFile False if either fails
                 [Boolean] $writtenFile = $false
                 $writtenFile = (Write-OZOFilesByteArray -Path $fullPath -Bytes ([Convert]::FromBase64String($Base64)))
                 # Determine if the write succeeded and the file exists
@@ -516,7 +518,7 @@ Function Set-OZOBase64ToFile {
                     # File was written; return True
                     return $true
                 } Else {
-                    # Write failed; return False
+                    # Write failed or the file does not exist; return False
                     return $false
                 }
             } Else {
@@ -533,7 +535,7 @@ Function Test-OZOPath {
         .SYNOPSIS
         Determines whether a path exists and is readable, or is writable.
         .DESCRIPTION
-        The Test-OZOPath function returns True if a path exists and is readable, and otherwise False. With the Writable parameter, it returns True if the path is writable instead. For a folder, readable means that it holds at least one item that isn't hidden or system, so an empty folder returns False; writable means that a temporary file could be created and removed in it. For a file, the results don't match real access: a file that isn't read-only is readable but not writable, and a read-only file is writable but not readable. These results are kept so that existing scripts keep working; see Known issues in the documentation. The function returns one Boolean for each path piped to it.
+        The Test-OZOPath function returns True if a path exists and is readable, and otherwise False. With the Writable parameter, it returns True if the path is writable instead. For a folder, readable means that it holds at least one item that isn't hidden, so an empty folder returns False; writable means that a temporary file could be created in it, which the system deletes as soon as it is closed. For a file, the results don't match real access: a file that isn't read-only is readable but not writable, and a read-only file is writable but not readable. These results are kept so that existing scripts keep working; see Known issues in the documentation. The function returns one Boolean for each path piped to it.
         .PARAMETER Path
         Specifies the path to test. You can pipe a path to this parameter.
         .PARAMETER Writable
@@ -555,7 +557,7 @@ Function Test-OZOPath {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Test-OZOPath.md
         .NOTES
-        Testing a folder with Writable creates and removes a temporary file in it, which updates the folder's last write time. Characters such as [ and ] in Path are treated as wildcard characters.
+        Testing a folder with Writable creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Don't run it elevated against a folder that other users can write to: a link or junction placed there can redirect the file. Characters such as [ and ] in Path are treated as wildcard characters.
     #>
 
     # Parameters
@@ -582,15 +584,18 @@ Function Test-OZOPath {
                 $isReadable = -Not $Item.IsReadOnly
                 $isWritable = $Item.IsReadOnly
             } Else {
-                # Path is a folder; set readable if it lists at least one item that is not hidden or system
+                # Path is a folder; set readable if it lists at least one item that is not hidden
                 $isReadable = [Boolean](Get-ChildItem -Path $Path -ErrorAction SilentlyContinue)
                 # Determine if Writable was specified; only then write a probe file
                 If ($Writable -eq $true) {
-                    # Writable was specified; get the folder already resolved, so the path is never resolved again and its brackets are literal; when Get-Item matched nothing (a path with brackets, such as "Lab [1]"), use Path itself, resolved literally, as 1.1.0 did
+                    # Writable was specified; use the folder Get-Item resolved, so the path is never resolved twice and brackets stay literal
                     [String] $probeFolder = $null
+                    # Determine if Get-Item found the folder
                     If ($null -ne $Item) {
+                        # Folder was found; use its full path
                         $probeFolder = $Item.FullName
                     } Else {
+                        # Folder was not found (Path has brackets, such as "Lab [1]"); resolve Path literally, as 1.1.0 did
                         $probeFolder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
                     }
                     # Build a probe file path with a random name
@@ -598,6 +603,7 @@ Function Test-OZOPath {
                     # Try to create the probe file; the system deletes it when it is closed
                     Try {
                         $isWritable = (New-OZOFilesProbeFile -LiteralPath $TestPath -ErrorAction Stop)
+                        # Success
                     } Catch {
                         # Failure; set writable to False
                         $isWritable = $false

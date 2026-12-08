@@ -39,6 +39,9 @@ list, so keep it accurate and don't remove past contributors.
 - Claude (consultant): onboarding setup and coordination
 - Pshelly: PowerShell expert; onboarding plan, 1.2.0 fixes and Pester suite
 - Commela: comments, comment-based help, README and Documentation pages (1.2.0)
+- Contesta: test runs and audit (1.2.0)
+- PaulBlart: security review (1.2.0)
+- Lawra: licensing, notices and privacy review (1.2.0)
 
 ## Project handoff rules
 

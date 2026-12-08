@@ -30,7 +30,7 @@ Install-Module -Name OZOFiles
 Import-Module -Name OZOFiles
 ```
 
-Upgrading from version 1.1.0 or earlier, which was signed with an older code-signing certificate, needs an extra step; see [upgrading from version 1.1.0 or earlier in the change log](CHANGELOG.md#upgrading-from-version-110-or-earlier).
+Upgrading from version 1.1.0 or earlier, which was signed with an older code-signing certificate, needs an extra step: follow [Verified upgrade across the code-signing certificate change](Documentation/Verified-Upgrade.md). The [upgrading notes in the change log](CHANGELOG.md#upgrading-from-version-110-or-earlier) explain why.
 
 ## Getting started
 
@@ -86,19 +86,19 @@ Some results are wrong or surprising, but are kept unchanged for now because exi
 
 - [Test-OZOPath](Documentation/Test-OZOPath.md#known-issues) is meant for folders. On a file, its readable and writable results are wrong, and an empty folder isn't readable. With `-WhatIf`, `-Writable` returns False.
 - [Get-OZOFileIsLocked](Documentation/Get-OZOFileIsLocked.md#known-issues) returns True for a read-only file, and for a file you can't write.
-- [Get-OZODirectorySummary](Documentation/Get-OZODirectorySummary.md#known-issues) and [Get-OZOChildWriteTime](Documentation/Get-OZOChildWriteTime.md#known-issues) skip hidden and system items.
-- [Set-OZOBase64ToFile](Documentation/Set-OZOBase64ToFile.md#known-issues) raises an error for an invalid Base64 string; inside a `try` block, or with `-ErrorAction Stop`, the error stops it rather than returning False.
+- [Get-OZODirectorySummary](Documentation/Get-OZODirectorySummary.md#known-issues) and [Get-OZOChildWriteTime](Documentation/Get-OZOChildWriteTime.md#known-issues) skip hidden items. System items that aren't also hidden are counted.
+- [Set-OZOBase64ToFile](Documentation/Set-OZOBase64ToFile.md#known-issues) raises an error for an invalid Base64 string; inside a `try` block, or with `-ErrorAction Stop`, the error stops it rather than returning False. For an alternate data stream (`file.txt:stream`), PowerShell 7 writes the stream and returns True, while Windows PowerShell 5.1 writes an error and returns False.
 - Path parameters treat `[` and `]` as wildcard characters, so a path whose name contains them may not be found.
 
 ## Logging
 
 The module writes one kind of message: when `Get-OZODirectorySummary` can't read the folder it was given, it writes an Error event that contains the folder's path to the Windows event log, through [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module/blob/main/README.md). The event goes to the One Zero One provider when it is available, and otherwise to the Microsoft-Windows-PowerShell provider with event ID 4100. Nothing is written to the console.
 
-Paths often contain user names, such as `C:\Users\<name>\...`, so these events can contain personal data. Before you deploy, see OZOLogger's guidance on [what not to log](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module/blob/main/README.md#what-not-to-log). The `objectSIDs` property of an [OZODirectorySummary](Documentation/OZODirectorySummary.md) holds security identifiers (SIDs), which identify people and groups in your directory, so treat a summary you save or share like any other report that names people.
+Paths often contain user names, such as `C:\Users\<name>\...`, so these events can contain personal data. Before you deploy, see OZOLogger's guidance on [what not to log](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module/blob/main/README.md#what-not-to-log). An [OZODirectorySummary](Documentation/OZODirectorySummary.md) can also identify people: its `objectSIDs` property holds security identifiers (SIDs) of people and groups in your directory, and its path properties can contain user names. Treat a summary you save or share like any other report about people: keep it only as long as you need it, and share it only with those who need it.
 
 ## Running the tests
 
-The unit tests are in the `Tests` folder and use [Pester](https://pester.dev) 5.5 or later. They create files only in Pester's temporary `TestDrive:` folder, refuse any file operation outside it, and replace the event log with a test double, so they never need Administrator rights. From the repository root, in a session that isn't elevated, run them in both PowerShell 7 and Windows PowerShell 5.1:
+The unit tests are in the `Tests` folder and use [Pester](https://pester.dev) 5.5 or later. They create files only in Pester's temporary `TestDrive:` folder, refuse any file write by the module outside it, through the cmdlets and wrappers they guard, and replace the event log with a test double, so they never need Administrator rights. From the repository root, in a session that isn't elevated, run them in both PowerShell 7 and Windows PowerShell 5.1:
 
 ```powershell
 pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1
@@ -131,10 +131,12 @@ Microsoft, Windows and PowerShell are trademarks of the Microsoft group of compa
 
 To report a security problem, see [SECURITY.md](SECURITY.md).
 
+`Set-OZOBase64ToFile` and `Test-OZOPath -Writable` create files. Don't run them in an elevated session against a folder that other users can write to: a link or junction that someone places there can redirect the write to another location.
+
 ## Acknowledgements
 
 Special thanks to my employer, [Sonic Healthcare USA](https://sonichealthcareusa.com), who supports the growth of my PowerShell skillset and enables me to contribute portions of my work product to the PowerShell community.
 
 The maintainer wrote versions 1.0.0 and 1.1.0.
 
-Version 1.2.0 of this module, including its code changes, tests and documentation, was developed with Claude (Anthropic) through Claude Code, working as a consultant alongside the agents Pshelly (PowerShell code and tests) and Commela (comments and documentation). The consultant and the agents are Claude, run with different instructions. The maintainer directed and reviewed all of this work and remains responsible for it.
+Version 1.2.0 of this module, including its code changes, tests and documentation, was developed with Claude (Anthropic) through Claude Code, working as a consultant alongside the agents Pshelly (PowerShell code and tests), Contesta (test audit), PaulBlart (security review), Lawra (licensing and privacy review) and Commela (comments and documentation). The consultant and the agents are Claude, run with different instructions. The maintainer directed and reviewed all of this work and remains responsible for it.

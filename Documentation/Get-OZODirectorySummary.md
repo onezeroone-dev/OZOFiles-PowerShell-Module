@@ -25,7 +25,7 @@ The `Get-OZODirectorySummary` function returns an [OZODirectorySummary](OZODirec
 - the items that couldn't be read, each with the error;
 - the security identifiers (SIDs) in the access rules of the folder, and in the explicit (not inherited) access rules of the items under it.
 
-Hidden and system items are skipped.
+Hidden items are skipped; system items that aren't also hidden are included.
 
 Check the object's `Validates` property first. If it is False, the path doesn't exist or can't be read, an Error event naming the path was written to the event log, and the other properties keep their default values.
 
@@ -151,14 +151,14 @@ This function returns an [OZODirectorySummary](OZODirectorySummary.md) object.
 - Name the `Path` parameter. `LongLength` comes first by position, so `Get-OZODirectorySummary C:\Temp` tries to use the path as the length and fails.
 - The function only reads; it never writes to the folder it summarises.
 - When the path doesn't exist or can't be read, an Error event that contains the path is written through [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module/blob/main/README.md): to the One Zero One provider when it is available, and otherwise to the Microsoft-Windows-PowerShell provider with event ID 4100. Paths can contain user names; see [Logging](../README.md#logging).
-- `objectSIDs` holds SIDs, which identify people and groups in your directory. Treat the object like any other report that names people.
+- `objectSIDs` holds SIDs, which identify people and groups in your directory, and the path properties can contain user names. Treat the object like any other report about people.
 - Folders under `Path` that can't be listed are written to the error stream and skipped, rather than added to `problemPaths`.
 
 ### Known issues
 
 These results are kept unchanged for now, so that existing scripts keep working:
 
-- Hidden and system items are skipped, so they aren't counted in `totalSizeBytes`, `longPaths` or `objectSIDs`.
+- Hidden items are skipped, so they aren't counted in `totalSizeBytes`, `longPaths` or `objectSIDs`.
 - Characters such as `[` and `]` in `Path` are treated as wildcard characters, so a folder whose name contains them may not be found.
 
 ## Related Links

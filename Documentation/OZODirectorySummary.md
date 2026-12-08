@@ -36,12 +36,12 @@ For more examples, see [Get-OZODirectorySummary](Get-OZODirectorySummary.md#exam
 
 - **Check `Validates` first.** The constructor checks that the path exists and can be read, without writing anything; an empty folder validates. If the check fails, `Validates` is False, an Error event that contains the path is written to the event log through [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module/blob/main/README.md), `Path` keeps the text it was given, and every other property keeps its default value.
 - **The summary is taken once.** The constructor reads the folder and everything under it when the object is created. The object doesn't change if the folder changes afterwards.
-- Hidden and system items are skipped. Folders under `Path` that can't be listed are written to the error stream and skipped, rather than added to `problemPaths`.
-- `objectSIDs` holds SIDs, which identify people and groups in your directory. Treat the object like any other report that names people.
+- Hidden items are skipped; system items that aren't also hidden are included. Folders under `Path` that can't be listed are written to the error stream and skipped, rather than added to `problemPaths`.
+- `objectSIDs` holds SIDs, which identify people and groups in your directory, and the path properties can contain user names. Treat the object like any other report about people.
 
 ### Known issues
 
-- Hidden and system items are skipped; this is kept unchanged for now, so that existing scripts keep working.
+- Hidden items are skipped; this is kept unchanged for now, so that existing scripts keep working.
 
 ## Constructors
 
