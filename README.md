@@ -7,6 +7,8 @@ This module is published to [PowerShell Gallery](https://learn.microsoft.com/en-
 Install-Module OZOFiles
 ```
 
+Upgrading from version 1.1.0 or earlier, which was signed with an older code-signing certificate, needs an extra step; see [upgrading from version 1.1.0 or earlier in the change log](CHANGELOG.md#upgrading-from-version-110-or-earlier).
+
 ## Usage
 Import this module in your script or console to make the functions available for use:
 
