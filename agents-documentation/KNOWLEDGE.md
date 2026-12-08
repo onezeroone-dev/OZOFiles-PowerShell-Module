@@ -10,21 +10,29 @@ Labels: **Verified** (observed or tested, with evidence) · **Inferred**
   - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1`
 
   Exit 0 only when the whole run passed; refuses an elevated session; warns
-  about skipped tests. **Verified** 2026-12-08 (Pester 6.2.0): 122 passed,
-  0 failed in pwsh 7 and in 5.1.26100. Characterisation run on 1.1.0
+  about skipped tests. **Verified** 2026-12-08 (Pester 6.2.0): 165 passed,
+  0 failed in pwsh 7 and in 5.1.26100 (after D6). Characterisation run on 1.1.0
   (commit a69f300): 34 failures in each edition, all expected.
 - **Static checks:** `Invoke-ScriptAnalyzer -Path . -Recurse -Settings
   .\PSScriptAnalyzerSettings.psd1`. **Verified** 2026-12-08 (PSScriptAnalyzer
   1.25.0): 0 findings, also at Information severity.
 - **Test safety layers** (`Tests/Support/`): all file work is in Pester's
-  `TestDrive:`; module-scope guard mocks on New-Item, Remove-Item,
-  Set-Content, Add-Content, Clear-Content, Out-File, Copy-Item, Move-Item,
-  Rename-Item and Set-Acl refuse any target outside TestDrive, then call the
-  real cmdlet, passing on the calling OZOFiles function's `-WhatIf` (a mock
-  body doesn't inherit `$WhatIfPreference`; see `Get-OZOCallerWhatIf`). The
-  module's only static .NET write goes through the private
-  `Write-OZOFilesByteArray`, which is mocked and guarded too; a Module test
-  checks by AST that no other static `System.IO` write exists.
+  `TestDrive:`. The lists live in `Import-OZOFilesUnderTest.ps1`:
+  `$OZOTestGuardedCommands` (New-Item, Remove-Item, Set-Content,
+  Add-Content, Clear-Content, Set-Item, Clear-Item, Copy-Item, Move-Item,
+  Rename-Item, Set-Acl) get module-scope mocks that refuse any target
+  outside TestDrive, then call the real cmdlet with the calling function's
+  `-WhatIf` (a mock body doesn't inherit `$WhatIfPreference`; see
+  `Get-OZOCallerWhatIf`). `$OZOTestGuardedWrappers` (the private
+  `Write-OZOFilesByteArray` and `New-OZOFilesProbeFile`, the only static
+  .NET writes) are guarded by `Assert-OZOTestDriveDotNetPath`, which accepts
+  only fully qualified `X:\` paths inside TestDrive, because .NET resolves
+  relative paths against `[Environment]::CurrentDirectory` (Contesta's
+  mutant M37 wrote a real file to the repo root through the old,
+  location-based check), then run the real wrapper. AST tests in
+  `Module.Tests.ps1` check that every command the module calls is guarded,
+  on `$OZOTestReadOnlyCommands`, or defined in the module, and that the
+  static .NET File/FileStream calls are exactly the known four.
   `Write-OZOProvider` is replaced by a recording double. Tests that change
   `[Environment]::CurrentDirectory` restore it in `finally`.
 - **Shared pitfalls:** read
@@ -111,6 +119,28 @@ open questions in D4).
   when something already existed at Path (it only ran `Test-Path`). The
   wrapper now returns True on success and raises a terminating error for the
   calling statement on failure, so the assignment never completes.
+- **Fixed (D6):** `Test-OZOPath -Writable` used `New-Item` then
+  `Remove-Item -Path` (a wildcard), so a failed or mismatched delete left the
+  probe file (folders with `[`/`]`, drop boxes). Now one `FileStream`
+  (`CreateNew`, `DeleteOnClose`) in the folder `Get-Item` resolved, or the
+  literal Path when `Get-Item` matches nothing (`Lab [1]`, as 1.1.0). A drop
+  box (create allowed, delete denied) now reports True (1.1.0: False plus a
+  leftover file). `Set-OZOBase64ToFile` escapes the folder for its check
+  (L1) and refuses non-FileSystem and `\\?\`/`\\.\` paths (L3).
+- **Held (D6):** `Set-OZOBase64ToFile` to an alternate data stream
+  (`f.txt:name`): pwsh 7 writes the stream and returns True; 5.1 raises
+  `NotSupportedException` (False outside a `try`).
+- **Verified:** `Get-ChildItem -Recurse` follows no junctions in 5.1 or 7
+  (a junction loop and an escaping junction are listed, not entered), and
+  skips hidden items (not descending hidden folders) but lists system-only
+  items. `Get-Item -Path 'Lab [1]'` returns nothing and no error when only
+  the literal folder exists, and returns `a1` when `a1` exists beside
+  `a[1]`.
+- **Mutants run by Pshelly** (scratchpad copies, child processes):
+  1.1.0 code vs the D2 suite (34 killed); 5bc5a91 vs D5 tests (5 killed);
+  0bdcc1f vs D6 tests (10 killed, listed in D6); "L1 escape removed"
+  (Set-OZOBase64ToFile checks `$Directory` unescaped): killed by "checks
+  'a[1]' itself, not 'a1'". Contesta's M01-M49 to be added at handoff.
 - **Testing without the caller's `try`:** Pester runs every test inside a
   `try`, so a statement-terminating error always propagates there. Use
   `Invoke-OZOOutsideTry` (nested pipeline in the current runspace; mocks and

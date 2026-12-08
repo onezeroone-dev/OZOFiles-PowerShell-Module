@@ -12,6 +12,8 @@
     . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Import-OZOFilesUnderTest.ps1")
     Dot-source this script in a BeforeAll block to load the module under test.
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification = 'The test files dot-source this script; they and Register-OZOFilesTestDoubles.ps1 read the shared lists it sets.')]
+Param ()
 # Get the full paths of the module manifest and module file
 $OZOTestPsd1Path = (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "..\..\OZOFiles\OZOFiles.psd1")).ProviderPath
 $OZOTestPsm1Path = (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "..\..\OZOFiles\OZOFiles.psm1")).ProviderPath
@@ -57,6 +59,53 @@ Function Invoke-OZOInModule {
     )
     # Run the script block in the module's scope
     & (Get-Module -Name OZOFiles) ([ScriptBlock]::Create($ScriptBlock.ToString())) @ArgumentList
+}
+
+# The file-writing cmdlets that Register-OZOFilesTestDoubles.ps1 guards, with the module-qualified name of each real cmdlet
+$OZOTestGuardedCommands = [Ordered]@{
+    "New-Item"      = "Microsoft.PowerShell.Management\New-Item"
+    "Remove-Item"   = "Microsoft.PowerShell.Management\Remove-Item"
+    "Set-Content"   = "Microsoft.PowerShell.Management\Set-Content"
+    "Add-Content"   = "Microsoft.PowerShell.Management\Add-Content"
+    "Clear-Content" = "Microsoft.PowerShell.Management\Clear-Content"
+    "Set-Item"      = "Microsoft.PowerShell.Management\Set-Item"
+    "Clear-Item"    = "Microsoft.PowerShell.Management\Clear-Item"
+    "Copy-Item"     = "Microsoft.PowerShell.Management\Copy-Item"
+    "Move-Item"     = "Microsoft.PowerShell.Management\Move-Item"
+    "Rename-Item"   = "Microsoft.PowerShell.Management\Rename-Item"
+    "Set-Acl"       = "Microsoft.PowerShell.Security\Set-Acl"
+}
+# The private wrappers around static .NET writes, which Register-OZOFilesTestDoubles.ps1 guards with Assert-OZOTestDriveDotNetPath
+$OZOTestGuardedWrappers = @("Write-OZOFilesByteArray", "New-OZOFilesProbeFile")
+# The commands the module may call without a guard, because they don't write to the file system (Out-File, Tee-Object, Export-*, Expand-Archive and the like must never be added here)
+$OZOTestReadOnlyCommands = @("Add-Member", "Export-ModuleMember", "ForEach-Object", "Get-Acl", "Get-ChildItem", "Get-Date", "Get-Item", "Get-Location", "Join-Path", "New-Guid", "Out-Null", "Set-StrictMode", "Test-Path", "Where-Object", "Write-OZOProvider", "Write-Verbose")
+
+Function Assert-OZOTestDriveDotNetPath {
+    <#
+        .SYNOPSIS
+        Throws unless a path that a static .NET call will use lies inside the TestDrive: drive.
+        .DESCRIPTION
+        .NET resolves a relative path against [Environment]::CurrentDirectory (normally the folder the test run started in), not the PowerShell location, and knows nothing of PowerShell drives. So the path must be fully qualified ("C:\..."): a relative, drive-relative ("C:x", "\x"), PSDrive-qualified ("TestDrive:\x"), provider-qualified or device ("\\?\", "\\.\") path is refused. A trailing alternate data stream (":name") is ignored for the check. The path is normalised with [System.IO.Path]::GetFullPath, so ".." can't escape.
+        .PARAMETER Path
+        The path to check.
+    #>
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory = $false)][AllowEmptyString()][AllowNull()][String]$Path
+    )
+    # Determine if the path is fully qualified with a drive letter
+    If ([String]::IsNullOrEmpty($Path) -eq $true -or $Path -notmatch '^[A-Za-z]:\\') {
+        throw ("Test safety: refused a .NET file write to a path that isn't fully qualified: '" + $Path + "'")
+    }
+    # Leave out an alternate data stream name, then normalise
+    $Base = $Path
+    If ($Path.IndexOf(":", 2) -ge 0) { $Base = $Path.Substring(0, $Path.IndexOf(":", 2)) }
+    $Resolved = $null
+    Try { $Resolved = [System.IO.Path]::GetFullPath($Base) } Catch { $Resolved = $null }
+    $Root = ((Get-PSDrive -Name TestDrive -ErrorAction Stop).Root.TrimEnd("\") + "\")
+    If ($null -eq $Resolved -or $Resolved.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase) -eq $false) {
+        throw ("Test safety: refused a .NET file write outside TestDrive: '" + $Path + "'")
+    }
 }
 
 Function Invoke-OZOOutsideTry {
@@ -130,6 +179,32 @@ Function Invoke-OZOGuardedCommand {
     ForEach ($Key in $BoundParameters.Keys) { $Splat[$Key] = $BoundParameters[$Key] }
     If ($Splat.ContainsKey("WhatIf") -eq $false -and (Get-OZOCallerWhatIf) -eq $true) { $Splat["WhatIf"] = $true }
     & $Command @Splat
+}
+
+Function Invoke-OZOGuardedWrapper {
+    <#
+        .SYNOPSIS
+        Checks the path a mocked private .NET-write wrapper was given, then runs the real wrapper.
+        .PARAMETER Name
+        The wrapper's name; its real command was saved in $script:OZOTestRealWrappers by Register-OZOFilesTestDoubles.ps1.
+        .PARAMETER BoundParameters
+        The mock's $PesterBoundParameters.
+    #>
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory = $true)][String]$Name,
+        [Parameter(Mandatory = $true)][System.Collections.IDictionary]$BoundParameters
+    )
+    $Real = $script:OZOTestRealWrappers[$Name]
+    $Target = $null
+    ForEach ($Parameter in @("Path", "LiteralPath")) {
+        If ($BoundParameters.Contains($Parameter) -eq $true) { $Target = [String]$BoundParameters[$Parameter] }
+    }
+    Assert-OZOTestDriveDotNetPath -Path $Target
+    $Splat = @{}
+    ForEach ($Key in $BoundParameters.Keys) { $Splat[$Key] = $BoundParameters[$Key] }
+    If ($Real.Parameters.ContainsKey("WhatIf") -eq $true -and $Splat.ContainsKey("WhatIf") -eq $false -and (Get-OZOCallerWhatIf) -eq $true) { $Splat["WhatIf"] = $true }
+    & $Real.ScriptBlock @Splat
 }
 
 Function Assert-OZOTestDriveTarget {

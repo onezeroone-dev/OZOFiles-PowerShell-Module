@@ -98,3 +98,29 @@ wrong or surprising result that a working caller could plausibly rely on.
 - **Why:** consultant-approved for 1.2.0, 2026-12-08 (broken to correct).
   Regression tests: 5 fail on 5bc5a91 in pwsh 7 and 5.1, pass after.
 - **Revisit if:** none expected.
+
+## D6: Review fixes from Contesta and PaulBlart (2026-12-08)
+
+- **Decision:** consultant-approved for 1.2.0: M1, `Test-OZOPath`'s probe
+  is one `FileStream` (`CreateNew`, `DeleteOnClose`) created by the
+  private `New-OZOFilesProbeFile` (`ShouldProcess`, so `-WhatIf` still
+  gives False: Q3 held), in the folder `Get-Item` already resolved (or
+  the literal Path when `Get-Item` returns nothing, as 1.1.0 probed
+  `Lab [1]`); L1, `Set-OZOBase64ToFile` checks its folder literally
+  (`WildcardPattern.Escape`); L3, it returns False and writes nothing for
+  a non-FileSystem path or a `\\?\`/`\\.\` device path. Test safety
+  hardened (Contesta F1, F2): .NET-write wrappers accept only fully
+  qualified TestDrive paths; AST inventories of commands and static .NET
+  calls.
+- **Behaviour change to note:** a drop-box folder (create allowed, delete
+  denied) was False with a leftover probe file; it is now True with
+  nothing left. True is the honest answer to "can files be written here".
+- **Held for the human:** alternate data streams (pwsh 7 writes, 5.1
+  fails); public `-LiteralPath` (Q5).
+- **Tests that fail on 0bdcc1f (both editions, 10):** variable path
+  returns False; .NET path guard with the process directory moved; both
+  wrappers guarded; command inventory; static .NET inventory; probe leaves
+  nothing when removing would fail; `a[1]` beside `a1` leaves nothing;
+  probe goes through the guarded wrapper; drop box; `Lab [1]` leaves no
+  probe. The new pins (Q5, Q6, F3, F6-F9, M03, junctions, log message,
+  registry/device paths, ADS) pass on 0bdcc1f by design.

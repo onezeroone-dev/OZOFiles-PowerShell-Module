@@ -62,3 +62,19 @@ Describe "Get-OZOFileIsLocked" {
         $Results[1] | Should -BeTrue
     }
 }
+
+Describe "Get-OZOFileIsLocked held behaviour (Contesta F4)" {
+    BeforeEach {
+        . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
+    }
+    It "returns False for a locked file named 'x [2].txt' (held Q5: the brackets are wildcard characters)" {
+        $File = Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "x [2].txt"
+        Set-Content -LiteralPath $File -Value "x"
+        $Stream = [System.IO.File]::Open($File, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+        Try {
+            Get-OZOFileIsLocked -Path $File | Should -BeFalse
+        } Finally {
+            $Stream.Dispose()
+        }
+    }
+}

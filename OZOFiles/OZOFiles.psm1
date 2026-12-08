@@ -140,6 +140,48 @@ Function Test-OZOFilesReadable {
     return $false
 }
 
+# New-OZOFilesProbeFile function
+Function New-OZOFilesProbeFile {
+    <#
+        .SYNOPSIS
+        Creates a temporary file that the system deletes as soon as it is closed.
+        .DESCRIPTION
+        The New-OZOFilesProbeFile function tests whether a file can be created at LiteralPath: it creates the file with FileMode CreateNew (so an existing file is never opened or changed) and FileOptions DeleteOnClose, and closes it at once, so nothing is left behind, even in a folder where files can be created but not deleted (there, the create fails). LiteralPath must be a full file-system path; it is used as it is, so brackets aren't wildcards. With WhatIf, or when the caller declines Confirm, nothing is created and the function returns False. If the file can't be created, the function raises the error as a terminating error for the calling statement. Test-OZOPath uses it; it is a wrapper around a static .NET call so that the unit tests can guard it. The function isn't exported.
+        .PARAMETER LiteralPath
+        Specifies the full path of the temporary file. The file must not exist.
+        .PARAMETER WhatIf
+        Shows what would happen if the function runs. The function creates nothing and returns False.
+        .PARAMETER Confirm
+        Prompts you for confirmation before creating the file.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.Boolean. This function returns True when the file was created and deleted, and False with WhatIf or when you decline Confirm.
+    #>
+
+    # Parameters
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    [OutputType([Boolean])]
+    Param(
+        [Parameter(Mandatory=$true)][String]$LiteralPath
+    )
+    # Determine if ShouldProcess confirms creating the file; it doesn't with -WhatIf (passed on from Test-OZOPath), or when the caller declines -Confirm
+    If ($PSCmdlet.ShouldProcess($LiteralPath,"Create and delete a temporary file")) {
+        # ShouldProcess confirms; try to create the file and close it, which deletes it
+        Try {
+            $probeStream = [System.IO.FileStream]::new($LiteralPath,[System.IO.FileMode]::CreateNew,[System.IO.FileAccess]::Write,[System.IO.FileShare]::None,1,[System.IO.FileOptions]::DeleteOnClose)
+            $probeStream.Dispose()
+            # Success; return True
+            return $true
+        } Catch {
+            # Failure; raise the error in the caller's statement
+            $PSCmdlet.ThrowTerminatingError($_)
+        }
+    }
+    # ShouldProcess declined; return False
+    return $false
+}
+
 # Write-OZOFilesByteArray function
 Function Write-OZOFilesByteArray {
     <#
@@ -447,13 +489,25 @@ Function Set-OZOBase64ToFile {
     )
     # Process each string from the parameter or the pipeline
     Process {
-        # Resolve Path against the PowerShell location, not the process's working directory; get its folder
-        [String] $fullPath  = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
-        [String] $Directory = [System.IO.Path]::GetDirectoryName($fullPath)
+        # Resolve Path against the PowerShell location, not the process's working directory, and get the provider it belongs to
+        $fileProvider = $null
+        $fileDrive    = $null
+        [String] $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path,[ref]$fileProvider,[ref]$fileDrive)
         # Determine if ShouldProcess confirms writing the file; it doesn't with -WhatIf, or when the caller declines -Confirm
         If ($PSCmdlet.ShouldProcess($fullPath,"Write the decoded base-64 string")) {
-            # ShouldProcess confirms; determine if the folder exists and is writable, without passing on -WhatIf or -Confirm, so the check never prompts
-            If ((Test-OZOPath -Path $Directory -Writable -WhatIf:$false -Confirm:$false) -eq $true) {
+            # ShouldProcess confirms; get the folder of a file-system path that is rooted and isn't a \\?\ or \\.\ device path
+            [String] $Directory = $null
+            If ($null -ne $fileProvider -and $fileProvider.Name -eq "FileSystem" -and $fullPath -notmatch '^\\\\[?.]\\' -and [System.IO.Path]::IsPathRooted($fullPath) -eq $true) {
+                $Directory = [System.IO.Path]::GetDirectoryName($fullPath)
+            }
+            # Determine if there is no such folder (another provider such as the registry, a device path, or a root folder)
+            If ([String]::IsNullOrEmpty($Directory) -eq $true) {
+                # Not an ordinary file-system path; write nothing and return False
+                Write-Verbose -Message ($Path + " is not a file path that this function writes to.")
+                return $false
+            }
+            # Determine if the folder exists and is writable, testing its path literally (escaped, because Test-OZOPath treats wildcard characters as wildcards), and without passing on -WhatIf or -Confirm, so the check never prompts
+            If ((Test-OZOPath -Path ([System.Management.Automation.WildcardPattern]::Escape($Directory)) -Writable -WhatIf:$false -Confirm:$false) -eq $true) {
                 # Folder is writable; decode the string and write the file; if decoding or writing fails, the error ends this statement and writtenFile stays False (inside a caller's try, or with -ErrorAction Stop, the error stops the function instead)
                 [Boolean] $writtenFile = $false
                 $writtenFile = (Write-OZOFilesByteArray -Path $fullPath -Bytes ([Convert]::FromBase64String($Base64)))
@@ -487,7 +541,7 @@ Function Test-OZOPath {
         .PARAMETER WhatIf
         Shows what would happen if the function runs. With Writable, the function creates no temporary file and returns False.
         .PARAMETER Confirm
-        Prompts you for confirmation before running the function. With Writable, it asks before creating and before removing its temporary file.
+        Prompts you for confirmation before running the function. With Writable, it asks once before creating its temporary file, which the system deletes as soon as it is closed.
         .EXAMPLE
         Test-OZOPath -Path $env:TEMP -Writable
         This command returns True if a file can be created in the temporary folder.
@@ -532,13 +586,18 @@ Function Test-OZOPath {
                 $isReadable = [Boolean](Get-ChildItem -Path $Path -ErrorAction SilentlyContinue)
                 # Determine if Writable was specified; only then write a probe file
                 If ($Writable -eq $true) {
-                    # Writable was specified; build a probe file path with a random name and try to create and remove it
-                    [String] $TestPath = (Join-Path -Path $Path -ChildPath (New-Guid).Guid)
+                    # Writable was specified; get the folder already resolved, so the path is never resolved again and its brackets are literal; when Get-Item matched nothing (a path with brackets, such as "Lab [1]"), use Path itself, resolved literally, as 1.1.0 did
+                    [String] $probeFolder = $null
+                    If ($null -ne $Item) {
+                        $probeFolder = $Item.FullName
+                    } Else {
+                        $probeFolder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+                    }
+                    # Build a probe file path with a random name
+                    [String] $TestPath = [System.IO.Path]::Combine($probeFolder,(New-Guid).Guid)
+                    # Try to create the probe file; the system deletes it when it is closed
                     Try {
-                        New-Item -ItemType File -Path $TestPath -ErrorAction Stop | Out-Null
-                        # Success; set writable to True and remove the probe file
-                        $isWritable = $true
-                        Remove-Item -Path $TestPath -ErrorAction Stop
+                        $isWritable = (New-OZOFilesProbeFile -LiteralPath $TestPath -ErrorAction Stop)
                     } Catch {
                         # Failure; set writable to False
                         $isWritable = $false

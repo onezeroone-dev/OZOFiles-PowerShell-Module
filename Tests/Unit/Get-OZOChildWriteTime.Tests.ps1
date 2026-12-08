@@ -60,3 +60,26 @@ Describe "Get-OZOChildWriteTime" {
         Should -Invoke -ModuleName OZOFiles -CommandName New-Item -Times 0 -Exactly
     }
 }
+
+Describe "Get-OZOChildWriteTime held behaviour (Contesta F4, F5)" {
+    BeforeEach {
+        . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
+    }
+    It "returns 1970-01-01 for an existing folder named 'Lab [1]' (held Q5)" {
+        $Folder = New-Item -ItemType Directory -Path (Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "Lab [1]")
+        $File = New-Item -ItemType File -Path (Join-Path -Path $Folder.FullName -ChildPath "a.txt")
+        $File.LastWriteTime = [DateTime]::new(2020, 1, 1)
+        (Get-OZOChildWriteTime -Path $Folder.FullName).ToString("s") | Should -Be $script:Epoch.ToString("s")
+    }
+    It "ignores a hidden file, even the newest, but counts a system file (held Q6)" {
+        $Folder = New-OZOTestTree
+        $Hidden = New-Item -ItemType File -Path (Join-Path -Path $Folder.FullName -ChildPath "hidden.txt")
+        $Hidden.LastWriteTime = [DateTime]::new(2025, 1, 1)
+        $Hidden.Attributes = "Hidden"
+        Get-OZOChildWriteTime -Path $Folder.FullName | Should -Be ([DateTime]::new(2024, 6, 7, 8, 9, 10))
+        $System = New-Item -ItemType File -Path (Join-Path -Path $Folder.FullName -ChildPath "system.txt")
+        $System.LastWriteTime = [DateTime]::new(2026, 1, 1)
+        $System.Attributes = "System"
+        Get-OZOChildWriteTime -Path $Folder.FullName | Should -Be ([DateTime]::new(2026, 1, 1))
+    }
+}

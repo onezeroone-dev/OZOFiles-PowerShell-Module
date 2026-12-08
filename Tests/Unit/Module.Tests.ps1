@@ -208,38 +208,92 @@ Describe "Test safety layer" {
             Pop-Location
         }
     }
+    It "accepts only fully qualified TestDrive paths for .NET writes, whatever the process directory and PowerShell location" {
+        # Contesta's mutant M37 wrote a real file to the process directory: .NET resolves relative paths against it, not Get-Location
+        $Inside = New-OZOTestFolder
+        $ProcessDir = New-OZOTestFolder
+        $SavedProcessDir = [System.Environment]::CurrentDirectory
+        Push-Location -LiteralPath $Inside.FullName
+        Try {
+            [System.Environment]::CurrentDirectory = $ProcessDir.FullName
+            { Assert-OZOTestDriveDotNetPath -Path (Join-Path -Path $Inside.FullName -ChildPath "x.bin") } | Should -Not -Throw
+            { Assert-OZOTestDriveDotNetPath -Path (Join-Path -Path $Inside.FullName -ChildPath "x.txt:stream") } | Should -Not -Throw
+            ForEach ($Refused in @("x.bin", ".\x.bin", "\x.bin", ($Inside.FullName.Substring(0, 2) + "x.bin"), ("TestDrive:\" + $Inside.Name + "\x.bin"), ("Microsoft.PowerShell.Core\FileSystem::" + $Inside.FullName + "\x.bin"), ("\\?\" + $Inside.FullName + "\x.bin"), ("\\.\" + $Inside.FullName + "\x.bin"), ($Inside.FullName + "\..\..\..\escape.bin"), "", $null)) {
+                { Assert-OZOTestDriveDotNetPath -Path $Refused } | Should -Throw "*Test safety*" -Because ("'" + $Refused + "' must be refused")
+            }
+            # A relative path given to the guarded wrapper is refused, and nothing reaches the process directory
+            { & (Get-Module -Name OZOFiles) { Write-OZOFilesByteArray -Path "m37.bin" -Bytes ([Byte[]]@(1)) } } | Should -Throw "*Test safety*"
+            { & (Get-Module -Name OZOFiles) { New-OZOFilesProbeFile -LiteralPath "m37probe.tmp" } } | Should -Throw "*Test safety*"
+            @(Get-ChildItem -LiteralPath $ProcessDir.FullName -Force).Count | Should -Be 0
+            @(Get-ChildItem -LiteralPath $Inside.FullName -Force).Count | Should -Be 0
+        } Finally {
+            [System.Environment]::CurrentDirectory = $SavedProcessDir
+            Pop-Location
+        }
+    }
     It "guards <Command> in the module's scope" -ForEach @(
         @{ Command = "New-Item"; Extra = @{ ItemType = "File" } }
         @{ Command = "Remove-Item"; Extra = @{} }
         @{ Command = "Set-Content"; Extra = @{ Value = "x" } }
         @{ Command = "Add-Content"; Extra = @{ Value = "x" } }
         @{ Command = "Clear-Content"; Extra = @{} }
+        @{ Command = "Set-Item"; Extra = @{ Value = "x" } }
+        @{ Command = "Clear-Item"; Extra = @{} }
         @{ Command = "Copy-Item"; Extra = @{ Destination = "X" } }
         @{ Command = "Move-Item"; Extra = @{ Destination = "X" } }
         @{ Command = "Rename-Item"; Extra = @{ NewName = "X" } }
     ) {
-        # Every mandatory parameter is supplied, so nothing can prompt; the path is never created
+        # Every mandatory parameter is supplied, so nothing can prompt; the path's parent doesn't exist, so even a broken guard writes nothing
         $Splat = @{ Path = (Join-Path -Path $env:TEMP -ChildPath ("OZOFilesTestSafetyNeverCreated" + [Guid]::NewGuid().ToString("N") + "\missing\x.txt")); ErrorAction = "Stop" } + $Extra
         { & (Get-Module -Name OZOFiles) { Param ($C, $S) & $C @S } $Command $Splat } | Should -Throw "*Test safety*"
         Test-Path -LiteralPath $Splat.Path | Should -BeFalse
     }
-    It "guards Out-File and Set-Acl in the module's scope" {
+    It "guards Set-Acl in the module's scope" {
         $Outside = Join-Path -Path $env:TEMP -ChildPath ("OZOFilesTestSafetyNeverCreated" + [Guid]::NewGuid().ToString("N") + "\missing\x.txt")
-        { & (Get-Module -Name OZOFiles) { Param ($P) "x" | Out-File -FilePath $P -ErrorAction Stop } $Outside } | Should -Throw "*Test safety*"
         { & (Get-Module -Name OZOFiles) { Param ($P) Set-Acl -Path $P -AclObject (Get-Acl -LiteralPath $env:TEMP) -ErrorAction Stop } $Outside } | Should -Throw "*Test safety*"
         Test-Path -LiteralPath $Outside | Should -BeFalse
     }
-    It "routes the module's byte writes through the guarded wrapper Write-OZOFilesByteArray" {
+    It "guards every private .NET-write wrapper the module defines, and the module defines both" {
+        $Defined = @(& (Get-Module -Name OZOFiles) { Get-Command -Module OZOFiles -CommandType Function } | ForEach-Object { $_.Name })
+        ForEach ($Wrapper in $OZOTestGuardedWrappers) {
+            $Defined | Should -Contain $Wrapper
+            $script:OZOTestRealWrappers.ContainsKey($Wrapper) | Should -BeTrue
+        }
         $Outside = Join-Path -Path $env:TEMP -ChildPath ("OZOFilesTestSafetyNeverCreated" + [Guid]::NewGuid().ToString("N") + "\missing\x.bin")
         { & (Get-Module -Name OZOFiles) { Param ($P) Write-OZOFilesByteArray -Path $P -Bytes ([Byte[]]@(1)) } $Outside } | Should -Throw "*Test safety*"
+        { & (Get-Module -Name OZOFiles) { Param ($P) New-OZOFilesProbeFile -LiteralPath $P } $Outside } | Should -Throw "*Test safety*"
         Test-Path -LiteralPath $Outside | Should -BeFalse
-        # No other static .NET write in the module escapes the wrapper
+    }
+    It "calls no command that is neither guarded, nor known to be read-only, nor defined in the module" {
         $Ast = [System.Management.Automation.Language.Parser]::ParseFile($OZOTestPsm1Path, [ref]$null, [ref]$null)
-        $Writes = @($Ast.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $Node.Static -and $Node.Expression.TypeName.FullName -match '^(System\.)?IO\.(File|Directory|FileInfo|DirectoryInfo)$' -and $Node.Member.Value -match '^(Write|Create|Delete|Move|Copy|Replace|Append|Set)' }, $true))
-        $Writes.Count | Should -Be 1
-        $Owner = $Writes[0].Parent
-        While ($Owner -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $Owner = $Owner.Parent }
-        $Owner.Name | Should -Be "Write-OZOFilesByteArray"
+        $Defined = @($Ast.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+        $Called = @($Ast.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Sort-Object -Unique)
+        $Called.Count | Should -BeGreaterThan 0
+        # A command called through a variable or expression has no static name, and can't be classified
+        $Called | Should -Not -Contain $null
+        ForEach ($Name in $Called) {
+            $Known = ($OZOTestGuardedCommands.Contains($Name) -or $OZOTestReadOnlyCommands -contains $Name -or $Defined -contains $Name)
+            $Known | Should -BeTrue -Because ("the module calls " + $Name + "; guard it in Register-OZOFilesTestDoubles.ps1 or, if it can't write, add it to the read-only list")
+        }
+        # Every guarded wrapper the module defines is called only through its name
+        ForEach ($Wrapper in $OZOTestGuardedWrappers) { $Defined | Should -Contain $Wrapper }
+    }
+    It "has exactly the known static .NET file-system calls that can write or open files, each in its expected function" {
+        # Writes must go through the guarded wrappers; the Open calls are visible here so that a new one gets reviewed
+        $Ast = [System.Management.Automation.Language.Parser]::ParseFile($OZOTestPsm1Path, [ref]$null, [ref]$null)
+        $Calls = @($Ast.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $Node.Static -and $Node.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and $Node.Expression.TypeName.FullName -match '^(System\.)?IO\.(File|Directory|FileInfo|DirectoryInfo|FileStream|StreamWriter|BinaryWriter)$' -and $Node.Member.Value -match '^(Write|Create|Delete|Move|Copy|Replace|Append|Set|Open|Encrypt|Decrypt|new$)' }, $true) | ForEach-Object {
+            $Owner = $_.Parent
+            While ($null -ne $Owner -and $Owner -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $Owner = $Owner.Parent }
+            ($_.Expression.TypeName.FullName -replace '^System\.', '') + "::" + $_.Member.Value + " in " + $(If ($null -eq $Owner) { "(class)" } Else { $Owner.Name })
+        } | Sort-Object)
+        $Calls | Should -Be @(
+            "IO.File::Open in Get-OZOFileIsLocked",
+            "IO.File::Open in Test-OZOFilesReadable",
+            "IO.File::WriteAllBytes in Write-OZOFilesByteArray",
+            "IO.FileStream::new in New-OZOFilesProbeFile"
+        )
+        # No stream or writer objects are made with New-Object either
+        @($Ast.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.CommandAst] -and $Node.GetCommandName() -eq "New-Object" }, $true)).Count | Should -Be 0
     }
     It "reaches the class methods with the Write-OZOProvider double" {
         $null = Get-OZODirectorySummary -Path (Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "missing")

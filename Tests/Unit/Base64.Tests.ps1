@@ -203,3 +203,123 @@ Describe "Set-OZOBase64ToFile when the write fails" {
         Should -Invoke -ModuleName OZOFiles -CommandName Write-OZOFilesByteArray -Times 1 -Exactly
     }
 }
+Describe "Get-OZOFileToBase64 edge cases (Contesta F4, F6)" {
+    BeforeEach {
+        . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
+        $script:Folder = New-OZOTestFolder
+    }
+    It "returns 'File not found', with no error, for a file another process holds open with no sharing" {
+        $File = Join-Path -Path $script:Folder.FullName -ChildPath "held.bin"
+        [System.IO.File]::WriteAllBytes($File, $script:Bytes)
+        $Stream = [System.IO.File]::Open($File, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+        Try {
+            $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($P) Get-OZOFileToBase64 -Path $P } -ArgumentList $File
+        } Finally {
+            $Stream.Dispose()
+        }
+        @($Result.Output) | Should -Be @("File not found")
+        $Result.Errors.Count | Should -Be 0
+    }
+    It "returns 'File not found', with no error, for a path that doesn't exist" {
+        $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($P) Get-OZOFileToBase64 -Path $P } -ArgumentList (Join-Path -Path $script:Folder.FullName -ChildPath "missing.bin")
+        @($Result.Output) | Should -Be @("File not found")
+        $Result.Errors.Count | Should -Be 0
+    }
+    It "returns 'File not found', with no error, for a wildcard that matches two files" {
+        [System.IO.File]::WriteAllBytes((Join-Path -Path $script:Folder.FullName -ChildPath "one.bin"), $script:Bytes)
+        [System.IO.File]::WriteAllBytes((Join-Path -Path $script:Folder.FullName -ChildPath "two.bin"), $script:Bytes)
+        $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($P) Get-OZOFileToBase64 -Path $P } -ArgumentList (Join-Path -Path $script:Folder.FullName -ChildPath "*.bin")
+        @($Result.Output) | Should -Be @("File not found")
+        $Result.Errors.Count | Should -Be 0
+    }
+    It "returns 'File not found' for an existing file named 'x [2].txt' (held Q5)" {
+        $File = Join-Path -Path $script:Folder.FullName -ChildPath "x [2].txt"
+        [System.IO.File]::WriteAllBytes($File, $script:Bytes)
+        Get-OZOFileToBase64 -Path $File | Should -BeExactly "File not found"
+    }
+}
+
+Describe "Set-OZOBase64ToFile paths (PaulBlart L1, L3; Contesta F9)" {
+    BeforeEach {
+        . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
+        $script:Folder = New-OZOTestFolder
+    }
+    It "checks the folder it writes to literally: writes into an existing 'a[1]' folder and returns True" {
+        $Bracket = New-Item -ItemType Directory -Path (Join-Path -Path $script:Folder.FullName -ChildPath "a[1]")
+        $Target = Join-Path -Path $Bracket.FullName -ChildPath "out.bin"
+        Set-OZOBase64ToFile -Base64 $script:Base64 -Path $Target | Should -BeTrue
+        [System.IO.File]::ReadAllBytes($Target) | Should -Be $script:Bytes
+    }
+    It "checks 'a[1]' itself, not 'a1' (which the wildcard would match), before writing into it" {
+        $Bracket = New-Item -ItemType Directory -Path (Join-Path -Path $script:Folder.FullName -ChildPath "a[1]")
+        $Plain = New-Item -ItemType Directory -Path (Join-Path -Path $script:Folder.FullName -ChildPath "a1")
+        $Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+        $Acl = Get-Acl -LiteralPath $Plain.FullName
+        $Deny = [System.Security.AccessControl.FileSystemAccessRule]::new($Me, "CreateFiles", "Deny")
+        $Acl.AddAccessRule($Deny)
+        Set-Acl -LiteralPath $Plain.FullName -AclObject $Acl
+        Try {
+            Set-OZOBase64ToFile -Base64 $script:Base64 -Path (Join-Path -Path $Bracket.FullName -ChildPath "out.bin") | Should -BeTrue
+        } Finally {
+            $Acl = Get-Acl -LiteralPath $Plain.FullName
+            $null = $Acl.RemoveAccessRule($Deny)
+            Set-Acl -LiteralPath $Plain.FullName -AclObject $Acl
+        }
+        [System.IO.File]::ReadAllBytes((Join-Path -Path $Bracket.FullName -ChildPath "out.bin")) | Should -Be $script:Bytes
+    }
+    It "returns False, with no error and nothing written, for a missing 'a[1]' folder beside an existing 'a1'" {
+        $Plain = New-Item -ItemType Directory -Path (Join-Path -Path $script:Folder.FullName -ChildPath "a1")
+        $Target = Join-Path -Path $script:Folder.FullName -ChildPath "a[1]\out.bin"
+        $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($B, $P) Set-OZOBase64ToFile -Base64 $B -Path $P } -ArgumentList $script:Base64, $Target
+        @($Result.Output) | Should -Be @($false)
+        $Result.Errors.Count | Should -Be 0
+        @(Get-ChildItem -LiteralPath $Plain.FullName -Force).Count | Should -Be 0
+    }
+    It "returns False, and writes nothing, for a <Name> path" -ForEach @(
+        @{ Name = "registry"; Path = "HKCU:\Software\OZOFilesTestNeverCreated\x.bin"; Check = "HKCU:\Software\OZOFilesTestNeverCreated" }
+        @{ Name = "variable"; Path = "Variable:\OZOFilesTestNeverCreated"; Check = "Variable:\OZOFilesTestNeverCreated" }
+    ) {
+        $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($B, $P) Set-OZOBase64ToFile -Base64 $B -Path $P } -ArgumentList $script:Base64, $Path
+        @($Result.Output) | Should -Be @($false)
+        Test-Path -LiteralPath $Check | Should -BeFalse
+    }
+    It "returns False, and writes nothing, for a <Prefix> device path" -ForEach @(
+        @{ Prefix = "\\?\" }
+        @{ Prefix = "\\.\" }
+    ) {
+        $Target = Join-Path -Path $script:Folder.FullName -ChildPath "device.bin"
+        $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($B, $P) Set-OZOBase64ToFile -Base64 $B -Path $P } -ArgumentList $script:Base64, ($Prefix + $Target)
+        @($Result.Output) | Should -Be @($false)
+        Test-Path -LiteralPath $Target | Should -BeFalse
+    }
+    It "returns False for a folder where files can't be created" {
+        $Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+        $Acl = Get-Acl -LiteralPath $script:Folder.FullName
+        $Deny = [System.Security.AccessControl.FileSystemAccessRule]::new($Me, "CreateFiles", "Deny")
+        $Acl.AddAccessRule($Deny)
+        Set-Acl -LiteralPath $script:Folder.FullName -AclObject $Acl
+        Try {
+            Set-OZOBase64ToFile -Base64 $script:Base64 -Path (Join-Path -Path $script:Folder.FullName -ChildPath "denied.bin") | Should -BeFalse
+        } Finally {
+            $Acl = Get-Acl -LiteralPath $script:Folder.FullName
+            $null = $Acl.RemoveAccessRule($Deny)
+            Set-Acl -LiteralPath $script:Folder.FullName -AclObject $Acl
+        }
+        @(Get-ChildItem -LiteralPath $script:Folder.FullName -Force).Count | Should -Be 0
+    }
+    It "writes an alternate data stream in PowerShell 7, and fails with an error in Windows PowerShell 5.1 (held for the human)" {
+        $File = Join-Path -Path $script:Folder.FullName -ChildPath "f.txt"
+        [System.IO.File]::WriteAllBytes($File, [Byte[]]@(1))
+        $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($B, $P) Set-OZOBase64ToFile -Base64 $B -Path $P } -ArgumentList $script:Base64, ($File + ":hidden")
+        If ($PSVersionTable.PSEdition -eq "Core") {
+            $Result.Errors.Count | Should -Be 0
+            @($Result.Output) | Should -Be @($true)
+            [System.IO.File]::ReadAllBytes($File + ":hidden") | Should -Be $script:Bytes
+        } Else {
+            @($Result.Output) | Should -Be @($false)
+            $Result.Errors.Count | Should -Be 1
+            $Result.Errors[0].Exception.GetBaseException() | Should -BeOfType [System.NotSupportedException]
+        }
+        [System.IO.File]::ReadAllBytes($File) | Should -Be ([Byte[]]@(1))
+    }
+}

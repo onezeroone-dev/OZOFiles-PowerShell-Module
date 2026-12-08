@@ -32,12 +32,6 @@ Describe "Test-OZOPath" {
             Should -Invoke -ModuleName OZOFiles -CommandName New-Item -Times 0 -Exactly
             (Get-Item -LiteralPath $Folder.FullName).LastWriteTime | Should -Be ([DateTime]::new(2019, 1, 1))
         }
-        It "writes its probe through the guarded New-Item and Remove-Item, inside the folder tested" {
-            $Folder = New-OZOTestFolder
-            $null = Test-OZOPath -Path $Folder.FullName -Writable
-            Should -Invoke -ModuleName OZOFiles -CommandName New-Item -Times 1 -Exactly -ParameterFilter { ([String]$PesterBoundParameters.Path).StartsWith($Folder.FullName) }
-            Should -Invoke -ModuleName OZOFiles -CommandName Remove-Item -Times 1 -Exactly
-        }
         It "returns False for an empty folder (held: open question Q2, the help says readable)" {
             # Characterises 1.1.0 behaviour: readability is [Boolean](Get-ChildItem ...), so an empty folder reads as unreadable
             $Folder = New-OZOTestFolder
@@ -84,5 +78,83 @@ Describe "Test-OZOPath" {
             $Results[1] | Should -BeFalse
             $Results[2] | Should -BeTrue
         }
+    }
+}
+
+Describe "Test-OZOPath writability probe (PaulBlart M1)" {
+    BeforeEach {
+        . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
+        $script:Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+    }
+    It "leaves nothing behind when removing the probe would fail" {
+        $Folder = New-OZOTestFolder
+        Mock -ModuleName OZOFiles -CommandName Remove-Item -MockWith { throw "Remove-Item failed (test)" }
+        $null = Test-OZOPath -Path $Folder.FullName -Writable
+        @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 0
+    }
+    It "probes the folder it resolved, and leaves nothing in either folder, for 'a[1]' beside 'a1' (held Q5: 'a[1]' matches 'a1')" {
+        $Parent = New-OZOTestFolder
+        $Bracket = New-Item -ItemType Directory -Path (Join-Path -Path $Parent.FullName -ChildPath "a[1]")
+        $Plain = New-Item -ItemType Directory -Path (Join-Path -Path $Parent.FullName -ChildPath "a1")
+        Test-OZOPath -Path $Bracket.FullName -Writable | Should -BeTrue
+        @(Get-ChildItem -LiteralPath $Bracket.FullName -Force).Count | Should -Be 0
+        @(Get-ChildItem -LiteralPath $Plain.FullName -Force).Count | Should -Be 0
+    }
+    It "returns False, and leaves an existing file untouched, when the probe's name is taken" {
+        $Folder = New-OZOTestFolder
+        $Taken = Join-Path -Path $Folder.FullName -ChildPath "taken.txt"
+        [System.IO.File]::WriteAllBytes($Taken, [Byte[]]@(4, 2))
+        Mock -ModuleName OZOFiles -CommandName New-Guid -MockWith { [PSCustomObject]@{ Guid = "taken.txt" } }
+        Test-OZOPath -Path $Folder.FullName -Writable | Should -BeFalse
+        [System.IO.File]::ReadAllBytes($Taken) | Should -Be ([Byte[]]@(4, 2))
+        @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 1
+    }
+    It "creates the probe through the guarded private wrapper, with a literal path inside the folder" {
+        $Folder = New-OZOTestFolder
+        Test-OZOPath -Path $Folder.FullName -Writable | Should -BeTrue
+        Should -Invoke -ModuleName OZOFiles -CommandName New-OZOFilesProbeFile -Times 1 -Exactly -ParameterFilter { ([String]$PesterBoundParameters.LiteralPath).StartsWith($Folder.FullName + "\") }
+    }
+    It "returns True, and leaves nothing behind, in a drop-box folder where files can be created but not deleted (1.1.0 returned False and left its probe file)" {
+        $Folder = New-OZOTestFolder
+        $Acl = Get-Acl -LiteralPath $Folder.FullName
+        # Deny Delete on new files, and DeleteSubdirectoriesAndFiles on the folder (which would otherwise allow the delete)
+        $Deny = [System.Security.AccessControl.FileSystemAccessRule]::new($script:Me, "Delete", "ObjectInherit", "InheritOnly", "Deny")
+        $DenyChild = [System.Security.AccessControl.FileSystemAccessRule]::new($script:Me, "DeleteSubdirectoriesAndFiles", "Deny")
+        $Acl.AddAccessRule($Deny)
+        $Acl.AddAccessRule($DenyChild)
+        Set-Acl -LiteralPath $Folder.FullName -AclObject $Acl
+        Try {
+            Test-OZOPath -Path $Folder.FullName -Writable | Should -BeTrue
+            @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 0
+        } Finally {
+            $Acl = Get-Acl -LiteralPath $Folder.FullName
+            $null = $Acl.RemoveAccessRule($Deny)
+            $null = $Acl.RemoveAccessRule($DenyChild)
+            Set-Acl -LiteralPath $Folder.FullName -AclObject $Acl
+            # Remove anything a failed probe left, now that it can be deleted
+            Get-ChildItem -LiteralPath $Folder.FullName -Force | ForEach-Object { $_.Attributes = "Normal"; [System.IO.File]::Delete($_.FullName) }
+        }
+    }
+    It "returns False with -Writable for a folder where files can't be created" {
+        $Folder = New-OZOTestFolder
+        $Acl = Get-Acl -LiteralPath $Folder.FullName
+        $Deny = [System.Security.AccessControl.FileSystemAccessRule]::new($script:Me, "CreateFiles", "Deny")
+        $Acl.AddAccessRule($Deny)
+        Set-Acl -LiteralPath $Folder.FullName -AclObject $Acl
+        Try {
+            Test-OZOPath -Path $Folder.FullName -Writable | Should -BeFalse
+        } Finally {
+            $Acl = Get-Acl -LiteralPath $Folder.FullName
+            $null = $Acl.RemoveAccessRule($Deny)
+            Set-Acl -LiteralPath $Folder.FullName -AclObject $Acl
+        }
+        @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 0
+    }
+    It "says an existing folder named 'Lab [1]' with content isn't readable, but is writable (held Q5: Get-ChildItem treats the brackets as wildcards, Get-Item falls back to the literal folder)" {
+        $Folder = New-Item -ItemType Directory -Path (Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "Lab [1]")
+        Set-Content -LiteralPath (Join-Path -Path $Folder.FullName -ChildPath "a.txt") -Value "a"
+        Test-OZOPath -Path $Folder.FullName | Should -BeFalse
+        Test-OZOPath -Path $Folder.FullName -Writable | Should -BeTrue
+        @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 1
     }
 }

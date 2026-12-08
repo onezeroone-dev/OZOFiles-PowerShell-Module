@@ -76,7 +76,7 @@ This command returns one result for each path: True for the temporary folder, an
 
 ### -Confirm
 
-Prompts you for confirmation before running the function. With `Writable`, it asks before creating and before removing its temporary file.
+Prompts you for confirmation before running the function. With `Writable`, it asks once before creating its temporary file, which the system deletes as soon as it is closed.
 
 #### Parameter properties
 
