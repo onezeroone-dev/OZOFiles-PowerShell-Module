@@ -1,0 +1,148 @@
+<#
+    .SYNOPSIS
+    Loads the OZOFiles module from this repository for the unit tests, and defines the test helpers.
+    .DESCRIPTION
+    Imports OZOFiles\OZOFiles.psd1 from the repository, only once per session (Windows PowerShell 5.1 binds class methods to the first import, so a second import would hide the mocks from them). If an OZOFiles module from another path (for example the copy installed from the PowerShell Gallery) is already loaded, the script throws, so the tests can never run against the wrong copy. The manifest's RequiredModules load from the installed copies; the tests replace Write-OZOProvider (OZOLogger) with a test double (see Register-OZOFilesTestDoubles.ps1).
+
+    It also sets $OZOTestPsd1Path and $OZOTestPsm1Path, the full paths of the manifest and module file, and defines:
+    - New-OZOTestFolder, which creates a new, uniquely named folder under Pester's TestDrive: drive and returns it as a DirectoryInfo.
+    - Invoke-OZOInModule, which runs a script block inside the module, where its classes and private functions are visible.
+    - Assert-OZOTestDriveTarget, which the write guards in Register-OZOFilesTestDoubles.ps1 use.
+    .EXAMPLE
+    . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Import-OZOFilesUnderTest.ps1")
+    Dot-source this script in a BeforeAll block to load the module under test.
+#>
+# Get the full paths of the module manifest and module file
+$OZOTestPsd1Path = (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "..\..\OZOFiles\OZOFiles.psd1")).ProviderPath
+$OZOTestPsm1Path = (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "..\..\OZOFiles\OZOFiles.psm1")).ProviderPath
+# Get any OZOFiles module that is already loaded
+$OZOTestLoaded = @(Get-Module -Name OZOFiles)
+# Determine if no OZOFiles module is loaded
+If ($OZOTestLoaded.Count -eq 0) {
+    # Not loaded; import the repository copy into the global scope
+    Import-Module -Name $OZOTestPsd1Path -Global -ErrorAction Stop
+} ElseIf (@($OZOTestLoaded | Where-Object { $_.Path -ne $OZOTestPsm1Path }).Count -gt 0) {
+    # Another copy is loaded; refuse to test it
+    throw ("An OZOFiles module from another path is loaded (" + (($OZOTestLoaded | ForEach-Object { $_.Path }) -join ", ") + "). Run the tests in a new session with -NoProfile.")
+}
+
+Function New-OZOTestFolder {
+    <#
+        .SYNOPSIS
+        Creates a new, uniquely named folder under TestDrive: and returns it.
+        .DESCRIPTION
+        TestDrive: persists across the It blocks of a Describe, so every test that needs a folder creates its own. Returns the DirectoryInfo, whose FullName is the real file-system path.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper that creates folders only under the TestDrive: drive, which Pester removes after the run.')]
+    [CmdletBinding()]
+    [OutputType([System.IO.DirectoryInfo])]
+    Param ()
+    # Create and return a folder with a unique name
+    return (New-Item -ItemType Directory -Path ("TestDrive:\F" + [Guid]::NewGuid().ToString("N")) -ErrorAction Stop)
+}
+
+Function Invoke-OZOInModule {
+    <#
+        .SYNOPSIS
+        Runs a script block inside the OZOFiles module, where its classes and private functions are visible.
+        .PARAMETER ScriptBlock
+        The code to run. It receives ArgumentList as its arguments.
+        .PARAMETER ArgumentList
+        The arguments to pass to the script block.
+    #>
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory = $true)][ScriptBlock]$ScriptBlock,
+        [Parameter(Mandatory = $false)][Object[]]$ArgumentList = @()
+    )
+    # Run the script block in the module's scope
+    & (Get-Module -Name OZOFiles) ([ScriptBlock]::Create($ScriptBlock.ToString())) @ArgumentList
+}
+
+Function Get-OZOCallerWhatIf {
+    <#
+        .SYNOPSIS
+        Returns the $WhatIfPreference in effect in the OZOFiles function that called a mocked cmdlet.
+        .DESCRIPTION
+        A mock's body runs in the test file's session state, so it doesn't inherit the $WhatIfPreference that -WhatIf sets inside the module function calling it. Without this, a guarded New-Item would create a file that the real cmdlet would only have described. The function walks the call stack from the nearest OZOFiles frame outwards, and returns the first WhatIfPreference defined in an OZOFiles frame, or the global preference if none is.
+    #>
+    [CmdletBinding()]
+    [OutputType([Boolean])]
+    Param ()
+    ForEach ($Frame in @(Get-PSCallStack)) {
+        $Module = $null
+        If ($null -ne $Frame.InvocationInfo -and $null -ne $Frame.InvocationInfo.MyCommand) { $Module = $Frame.InvocationInfo.MyCommand.Module }
+        If ($null -ne $Module -and $Module.Name -eq "OZOFiles") {
+            $Variables = $Frame.GetFrameVariables()
+            If ($Variables.ContainsKey("WhatIfPreference") -eq $true) { return [Boolean]$Variables["WhatIfPreference"].Value }
+        }
+    }
+    return [Boolean]$global:WhatIfPreference
+}
+
+Function Invoke-OZOGuardedCommand {
+    <#
+        .SYNOPSIS
+        Checks a mocked file-writing cmdlet's targets, then calls the real cmdlet with the caller's -WhatIf.
+        .PARAMETER Command
+        The module-qualified name of the real cmdlet.
+        .PARAMETER BoundParameters
+        The mock's $PesterBoundParameters.
+        .PARAMETER Targets
+        The bound parameters to check, when they differ from BoundParameters (for example Out-File's FilePath).
+    #>
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory = $true)][String]$Command,
+        [Parameter(Mandatory = $true)][System.Collections.IDictionary]$BoundParameters,
+        [Parameter(Mandatory = $false)][System.Collections.IDictionary]$Targets = $null
+    )
+    If ($null -eq $Targets) { $Targets = $BoundParameters }
+    Assert-OZOTestDriveTarget -BoundParameters $Targets
+    $Splat = @{}
+    ForEach ($Key in $BoundParameters.Keys) { $Splat[$Key] = $BoundParameters[$Key] }
+    If ($Splat.ContainsKey("WhatIf") -eq $false -and (Get-OZOCallerWhatIf) -eq $true) { $Splat["WhatIf"] = $true }
+    & $Command @Splat
+}
+
+Function Assert-OZOTestDriveTarget {
+    <#
+        .SYNOPSIS
+        Throws unless every Path, LiteralPath and Destination in the given bound parameters lies inside the TestDrive: drive.
+        .DESCRIPTION
+        Resolves each target (relative, PSDrive-qualified or provider-qualified) to a file-system path with the current location, and checks every element of each path parameter, not only the first. It requires at least one target, so a call with no target is refused.
+        .PARAMETER BoundParameters
+        The mocked command's $PesterBoundParameters.
+    #>
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory = $true)][System.Collections.IDictionary]$BoundParameters
+    )
+    # Collect every target from every path parameter
+    $Targets = [System.Collections.Generic.List[String]]::new()
+    ForEach ($Parameter in @("Path", "LiteralPath", "Destination")) {
+        If ($BoundParameters.Contains($Parameter) -eq $true) {
+            ForEach ($Element in @($BoundParameters[$Parameter])) { $Targets.Add([String]$Element) }
+        }
+    }
+    # Determine if there is no target at all
+    If ($Targets.Count -eq 0) {
+        throw "Test safety: refused a file write with no target path"
+    }
+    # Get the allowed prefix, the TestDrive folder with a trailing separator
+    $Root = ((Get-PSDrive -Name TestDrive -ErrorAction Stop).Root.TrimEnd("\") + "\")
+    # Iterate over the targets; refuse any that is empty or doesn't resolve inside TestDrive
+    ForEach ($Target in $Targets) {
+        $Resolved = $null
+        If ([String]::IsNullOrEmpty($Target) -eq $false) {
+            Try {
+                $Resolved = [System.IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Target))
+            } Catch {
+                $Resolved = $null
+            }
+        }
+        If ($null -eq $Resolved -or $Resolved.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase) -eq $false) {
+            throw ("Test safety: refused a file write outside TestDrive: '" + $Target + "'")
+        }
+    }
+}
