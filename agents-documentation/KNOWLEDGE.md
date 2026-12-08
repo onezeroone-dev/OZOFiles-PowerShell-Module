@@ -5,75 +5,105 @@ Labels: **Verified** (observed or tested, with evidence) · **Inferred**
 
 ## Environment and commands
 
-- **Tests:** none exist. There is no `Tests/` folder and no test script.
-  **Verified** (2026-12-04). The proposed command, once the suite exists, is
-  in the onboarding plan, section D.
-- **Static checks:** `Invoke-ScriptAnalyzer -Path . -Recurse -Severity
-  Warning,Error` (no settings file in the repo). **Verified** (2026-12-04,
-  PSScriptAnalyzer 1.25.0): 5 warnings, all
-  PSUseProcessBlockForPipelineCommand (pipeline parameters without a
-  `Process` block).
-- **How the onboarding probes were run:** import the repo manifest by path
-  in a child `pwsh -NoProfile` and `powershell.exe -NoProfile`, work only in
-  a new folder under `[IO.Path]::GetTempPath()`, and delete it afterwards.
-  **Verified**.
+- **Tests (Pester 5.5+, unelevated, both editions):**
+  - `pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1`
+  - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1`
+
+  Exit 0 only when the whole run passed; refuses an elevated session; warns
+  about skipped tests. **Verified** 2026-12-08 (Pester 6.2.0): 122 passed,
+  0 failed in pwsh 7 and in 5.1.26100. Characterisation run on 1.1.0
+  (commit a69f300): 34 failures in each edition, all expected.
+- **Static checks:** `Invoke-ScriptAnalyzer -Path . -Recurse -Settings
+  .\PSScriptAnalyzerSettings.psd1`. **Verified** 2026-12-08 (PSScriptAnalyzer
+  1.25.0): 0 findings, also at Information severity.
+- **Test safety layers** (`Tests/Support/`): all file work is in Pester's
+  `TestDrive:`; module-scope guard mocks on New-Item, Remove-Item,
+  Set-Content, Add-Content, Clear-Content, Out-File, Copy-Item, Move-Item,
+  Rename-Item and Set-Acl refuse any target outside TestDrive, then call the
+  real cmdlet, passing on the calling OZOFiles function's `-WhatIf` (a mock
+  body doesn't inherit `$WhatIfPreference`; see `Get-OZOCallerWhatIf`). The
+  module's only static .NET write goes through the private
+  `Write-OZOFilesByteArray`, which is mocked and guarded too; a Module test
+  checks by AST that no other static `System.IO` write exists.
+  `Write-OZOProvider` is replaced by a recording double. Tests that change
+  `[Environment]::CurrentDirectory` restore it in `finally`.
+- **Shared pitfalls:** read
+  `~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md` before
+  PowerShell or Pester work.
 
 ## Architecture and key facts
 
-- One script module, `OZOFiles/OZOFiles.psm1`, manifest version 1.1.0,
-  `PowerShellVersion = '5.1'`, explicit `FunctionsToExport` (6 functions),
-  `VariablesToExport = '*'`. Exports: Get-OZOChildWriteTime,
-  Get-OZODirectorySummary, Get-OZOFileIsLocked, Get-OZOFileToBase64,
-  Set-OZOBase64ToFile, Test-OZOPath. Class: `OZODirectorySummary`.
-  **Verified** (read 2026-12-04).
-- `RequiredModules` declares `OZO` 1.6.0, but nothing in the module calls an
-  OZO function. `OZODirectorySummary.ValidateEnvironment()` calls
-  `Write-OZOProvider`, which comes from OZOLogger and isn't declared.
-  **Verified** by reading; what happens without OZOLogger installed is
-  **Inferred** (a command-not-found error inside the class constructor).
-- `Get-OZOChildWriteTime`, `Get-OZOFileToBase64`, `Set-OZOBase64ToFile` and
-  `Test-OZOPath` declare `SupportsShouldProcess` but never call
-  `$PSCmdlet.ShouldProcess`. **Verified** by reading.
+- One script module, `OZOFiles/OZOFiles.psm1`, version 1.2.0 on
+  `development` (1.1.0 on the Gallery), `PowerShellVersion = '5.1'`,
+  `CompatiblePSEditions` Desktop and Core, strict mode, explicit
+  `FunctionsToExport` (6 functions), `VariablesToExport = @()`. Exports:
+  Get-OZOChildWriteTime, Get-OZODirectorySummary, Get-OZOFileIsLocked,
+  Get-OZOFileToBase64, Set-OZOBase64ToFile, Test-OZOPath. Class:
+  `OZODirectorySummary`. Private: `Test-OZOFilesReadable` (correct
+  readability, writes nothing; used by the class), `Write-OZOFilesByteArray`
+  (WriteAllBytes wrapper). **Verified** 2026-12-08.
+- `RequiredModules`: OZO 1.6.0 (unused by the code, kept: see D3) and
+  OZOLogger 1.1.0 (`Write-OZOProvider`, added in OZOLogger 1.1.0, is called
+  by `OZODirectorySummary.ValidateEnvironment()`). OZO doesn't require
+  OZOLogger, so 1.1.0 depended on it undeclared. **Verified** 2026-12-08.
+- The manifest is UTF-8 with BOM (it was UTF-16 LE until 1.2.0).
+- `SupportsShouldProcess` stays on the read-only functions
+  (Get-OZOChildWriteTime, Get-OZOFileToBase64, Test-OZOPath) only so that
+  callers passing `-WhatIf`/`-Confirm` keep working; suppressed in
+  PSScriptAnalyzer with that justification. Set-OZOBase64ToFile now calls
+  `ShouldProcess` before its probe and write.
+- Known callers (2026-12-08 grep of the Orchestrator): AD-Active-Users-Report,
+  AD-Lab-Create-VMs, AD-Manage-Delegations, OZO-Lab-Create-VMs and
+  OZO-Linux-Lab-Create-VMs call `Test-OZOPath -Writable` on folders only;
+  AD-Windows-Enumerate-Directory-Users calls `Get-OZODirectorySummary`. All
+  also require OZOLogger. Gallery downloads: 57 (2026-12-08).
 
 ## Pitfalls and fixes
 
-All of these were observed on 2026-12-04 in both pwsh 7 and Windows
-PowerShell 5.1.26100, using the repo copy of the module. None is fixed yet.
+Observed 2026-12-08 in pwsh 7 and 5.1 by the characterisation suite on
+1.1.0. Fixed in 1.2.0 unless marked **Held** (see DECISIONS.md D2 and the
+open questions in D4).
 
-- **`Test-OZOPath` file results are inverted for writability.** A normal
-  file returns Readable True, Writable **False**; a read-only file returns
-  Readable **False**, Writable **True**. Cause: `$isReadable = -Not
-  $Item.IsReadOnly; $isWritable = $Item.IsReadOnly`. **Verified**.
-- **`Test-OZOPath` says an empty folder isn't readable**, because
-  readability is `[Boolean](Get-ChildItem ...)`. **Verified**.
-- **`Get-OZOFileIsLocked` returns True for a read-only file** (opening it
-  for write fails), although the help says read-only files return False.
-  **Verified**.
-- **`Get-OZODirectorySummary` on a missing path returns `Validates` =
-  True.** The constructor's `$this.Validates -eq $false` is a comparison,
-  not an assignment. **Verified**.
-- **`Set-OZOBase64ToFile -Path 'name.txt'` (no folder part) writes nothing
-  and returns nothing,** with a parameter-binding error from `Test-OZOPath`
-  on an empty string. **Verified**. Also, a relative path is passed straight
-  to `[System.IO.File]::WriteAllBytes`, which resolves it against the
-  process directory, not the PowerShell location. **Inferred**.
-- **`-WhatIf` on `Set-OZOBase64ToFile` happens not to write,** only because
-  the writability probe's `New-Item` honours `-WhatIf` and the probe then
-  fails; the function returns nothing. Safe by accident, not by design.
-  **Verified** (no file created).
-- **Explicit ACEs on child items are probably never collected** by
-  `OZODirectorySummary`: `Get-Acl | Where-Object {$_.IsInherited -eq
-  $false}` filters the ACL object, which has no `IsInherited` property, so
-  nothing passes. **Inferred**; write a test with an explicit ACE on a
-  child file.
-- **Only the last pipeline item is processed** by functions that take
-  pipeline input without a `Process` block (`Test-OZOPath`,
-  `Get-OZOFileToBase64`, `Set-OZOBase64ToFile`, `Get-OZOFileIsLocked`).
-  **Inferred** from PSScriptAnalyzer and the same pattern verified in
-  OZOStrings.
+- **Fixed:** `OZODirectorySummary` never set `Validates` to False
+  (`-eq` for `=`); `totalSizeBytes` counted each subfolder as 1 byte
+  (PowerShell's intrinsic `.Length` of 1 on a DirectoryInfo); explicit child
+  ACEs were never collected (`Where-Object IsInherited` on the ACL object);
+  children named with `[`/`]` became problem paths (`Get-Item -Path`);
+  `newestChildWriteTime` was always the time of the check, because the
+  readability check wrote a probe file into the folder; an empty folder
+  logged an error event and didn't validate.
+- **Fixed:** `Test-OZOPath` wrote its probe file even without `-Writable`
+  (so `Get-OZOChildWriteTime` wrote into the folder it inspected).
+- **Fixed:** `Get-OZOFileToBase64` failed on PSDrive paths (passed
+  `Resolve-Path`'s `TestDrive:\...` to .NET), returned "File not found" for
+  read-only files, and threw on a non-empty folder.
+- **Fixed:** `Set-OZOBase64ToFile` wrote nothing for a bare file name,
+  resolved relative and PSDrive paths with .NET (process directory), returned
+  `$null` instead of False for a missing folder, and ignored
+  `ShouldProcess` (`-WhatIf` was safe only by accident).
+- **Fixed:** pipeline functions processed only the last item (no `Process`
+  block); `Get-OZOFileIsLocked -Path @(a,b)` returned one wrong True.
+- **Fixed:** a `# Parameters` comment right after `#>` corrupted
+  `Get-OZOFileIsLocked`'s `.LINK`.
+- **Held (Q1):** `Test-OZOPath` on a file: normal file readable True,
+  writable **False**; read-only file readable **False**, writable **True**.
+- **Held (Q2):** `Test-OZOPath` says an empty folder isn't readable.
+- **Held (Q3):** `Test-OZOPath -Writable -WhatIf` returns False (probe
+  skipped).
+- **Held (Q4):** `Get-OZOFileIsLocked` returns True for a read-only file.
+- **Held (Q5):** public path parameters use `-Path` (wildcard) semantics, so
+  a user-supplied path containing `[` or `]` fails.
+- **Held (Q6):** `Get-ChildItem` without `-Force` skips hidden and system
+  items in `Get-OZODirectorySummary` and `Get-OZOChildWriteTime`, and
+  access-denied folders are written as errors rather than recorded as
+  problem paths.
+- **Held (Q7):** `Set-OZOBase64ToFile` with invalid Base-64 throws (a
+  `FormatException` inside a `MethodInvocationException`); the help says it
+  returns False.
+- **Verified, kept:** `Get-OZOChildWriteTime` on an empty folder returns
+  1970-01-01 with or without `-Oldest` (the old hypothesis that `-Oldest`
+  returned the current time was wrong).
 
 ## Hypotheses to test
 
-- `Get-OZOChildWriteTime -Oldest` on an empty folder returns the current
-  time, and on an invalid path returns 1970-01-01. **Hypothesis**: confirm
-  and decide whether the docs or the code should change.
+- None open.

@@ -24,6 +24,14 @@ Describe "Test-OZOPath" {
             Test-OZOPath -Path $Folder.FullName -Writable | Should -BeTrue
             @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 0
         }
+        It "writes nothing without -Writable (the readability check doesn't probe)" {
+            $Folder = New-OZOTestFolder
+            Set-Content -LiteralPath (Join-Path -Path $Folder.FullName -ChildPath "a.txt") -Value "a"
+            (Get-Item -LiteralPath $Folder.FullName).LastWriteTime = [DateTime]::new(2019, 1, 1)
+            Test-OZOPath -Path $Folder.FullName | Should -BeTrue
+            Should -Invoke -ModuleName OZOFiles -CommandName New-Item -Times 0 -Exactly
+            (Get-Item -LiteralPath $Folder.FullName).LastWriteTime | Should -Be ([DateTime]::new(2019, 1, 1))
+        }
         It "writes its probe through the guarded New-Item and Remove-Item, inside the folder tested" {
             $Folder = New-OZOTestFolder
             $null = Test-OZOPath -Path $Folder.FullName -Writable

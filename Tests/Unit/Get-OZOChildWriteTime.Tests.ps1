@@ -4,6 +4,9 @@ BeforeAll {
     $script:Epoch = Get-Date -Year 1970 -Month 1 -Day 1 -Hour 0 -Minute 0 -Second 0
 
     Function New-OZOTestTree {
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper that creates files only under the TestDrive: drive, which Pester removes after the run.')]
+        [CmdletBinding()]
+        Param ()
         # Creates a folder with a file, a subfolder and a nested file, each with a known write time, and returns the folder
         $Folder = New-OZOTestFolder
         $Sub = New-Item -ItemType Directory -Path (Join-Path -Path $Folder.FullName -ChildPath "sub")

@@ -5,6 +5,9 @@ BeforeAll {
     $script:ExplicitSid = "S-1-5-32-551"
 
     Function New-OZOTestTree {
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Test helper that creates files only under the TestDrive: drive, which Pester removes after the run.')]
+        [CmdletBinding()]
+        Param ()
         # Creates a folder with two files (3 and 5 bytes) and a subfolder with one file (7 bytes), with known write times, and returns the folder
         $Folder = New-OZOTestFolder
         $Sub = New-Item -ItemType Directory -Path (Join-Path -Path $Folder.FullName -ChildPath "sub")
@@ -39,6 +42,18 @@ Describe "Get-OZODirectorySummary and the OZODirectorySummary class" {
         It "doesn't count folders as problem paths" {
             $Folder = New-OZOTestTree
             @((Get-OZODirectorySummary -Path $Folder.FullName).problemPaths).Count | Should -Be 0
+        }
+        It "handles children and folders whose names contain wildcard characters ([ and ])" {
+            $Folder = New-OZOTestFolder
+            $Bracket = New-Item -ItemType Directory -Path (Join-Path -Path $Folder.FullName -ChildPath "Lab [1]")
+            [System.IO.File]::WriteAllBytes((Join-Path -Path $Bracket.FullName -ChildPath "x [2].txt"), [Byte[]]@(1, 2))
+            $Summary = Get-OZODirectorySummary -Path $Folder.FullName
+            @($Summary.problemPaths).Count | Should -Be 0
+            $Summary.totalSizeBytes | Should -Be 2
+            $Inner = Get-OZODirectorySummary -Path ($Bracket.FullName -replace '\[', '`[' -replace '\]', '`]')
+            $Inner.Validates | Should -BeTrue
+            $Inner.Path | Should -Be $Bracket.FullName
+            $Inner.totalSizeBytes | Should -Be 2
         }
         It "finds the newest write time among the children" {
             $Folder = New-OZOTestTree

@@ -6,7 +6,7 @@
 
     - Write-OZOProvider (OZOLogger) records each call as "Level: Message" in $script:OZOTestLogMessages, so no Windows event is written.
     - New-Item, Remove-Item, Set-Content, Add-Content, Clear-Content, Out-File, Copy-Item, Move-Item, Rename-Item and Set-Acl check that every target (each element of Path, LiteralPath and Destination) lies inside Pester's TestDrive: drive and throw otherwise, then call the real cmdlet, passing -WhatIf when the calling OZOFiles function runs under -WhatIf (a mock body doesn't inherit its $WhatIfPreference).
-    - Write-OZOFilesAllBytes, the module's private wrapper around [System.IO.File]::WriteAllBytes (a static .NET call that can't be mocked), checks its Path the same way, then writes the bytes. The wrapper exists from version 1.2.0; on older code it isn't mocked.
+    - Write-OZOFilesByteArray, the module's private wrapper around [System.IO.File]::WriteAllBytes (a static .NET call that can't be mocked), checks its Path the same way, then writes the bytes. The wrapper exists from version 1.2.0; on older code it isn't mocked.
 
     This is a safety layer: a regression that builds the wrong path fails the test instead of writing elsewhere on the disk. It needs Assert-OZOTestDriveTarget, which Import-OZOFilesUnderTest.ps1 defines.
     .EXAMPLE
@@ -29,9 +29,9 @@ Mock -ModuleName OZOFiles -CommandName Move-Item -MockWith { Invoke-OZOGuardedCo
 Mock -ModuleName OZOFiles -CommandName Rename-Item -MockWith { Invoke-OZOGuardedCommand -Command "Microsoft.PowerShell.Management\Rename-Item" -BoundParameters $PesterBoundParameters }
 Mock -ModuleName OZOFiles -CommandName Set-Acl -MockWith { Invoke-OZOGuardedCommand -Command "Microsoft.PowerShell.Security\Set-Acl" -BoundParameters $PesterBoundParameters }
 # Determine if the module has the private WriteAllBytes wrapper (1.2.0 and later)
-If ($null -ne (& (Get-Module -Name OZOFiles) { Get-Command -Name Write-OZOFilesAllBytes -CommandType Function -ErrorAction SilentlyContinue })) {
+If ($null -ne (& (Get-Module -Name OZOFiles) { Get-Command -Name Write-OZOFilesByteArray -CommandType Function -ErrorAction SilentlyContinue })) {
     # Guard the wrapper, then write the bytes as the wrapper would
-    Mock -ModuleName OZOFiles -CommandName Write-OZOFilesAllBytes -MockWith {
+    Mock -ModuleName OZOFiles -CommandName Write-OZOFilesByteArray -MockWith {
         Assert-OZOTestDriveTarget -BoundParameters @{ Path = $PesterBoundParameters.Path }
         [System.IO.File]::WriteAllBytes($PesterBoundParameters.Path, $PesterBoundParameters.Bytes)
     }

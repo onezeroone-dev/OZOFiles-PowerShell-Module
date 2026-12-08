@@ -229,13 +229,17 @@ Describe "Test safety layer" {
         { & (Get-Module -Name OZOFiles) { Param ($P) Set-Acl -Path $P -AclObject (Get-Acl -LiteralPath $env:TEMP) -ErrorAction Stop } $Outside } | Should -Throw "*Test safety*"
         Test-Path -LiteralPath $Outside | Should -BeFalse
     }
-    It "routes the module's byte writes through the guarded wrapper Write-OZOFilesAllBytes" {
+    It "routes the module's byte writes through the guarded wrapper Write-OZOFilesByteArray" {
         $Outside = Join-Path -Path $env:TEMP -ChildPath ("OZOFilesTestSafetyNeverCreated" + [Guid]::NewGuid().ToString("N") + "\missing\x.bin")
-        { & (Get-Module -Name OZOFiles) { Param ($P) Write-OZOFilesAllBytes -Path $P -Bytes ([Byte[]]@(1)) } $Outside } | Should -Throw "*Test safety*"
+        { & (Get-Module -Name OZOFiles) { Param ($P) Write-OZOFilesByteArray -Path $P -Bytes ([Byte[]]@(1)) } $Outside } | Should -Throw "*Test safety*"
         Test-Path -LiteralPath $Outside | Should -BeFalse
         # No other static .NET write in the module escapes the wrapper
-        $Text = Get-Content -LiteralPath $OZOTestPsm1Path -Raw
-        @([Regex]::Matches($Text, '\[System\.IO\.File\]::(WriteAll|Create|Delete|Move|Copy|Replace|Append)')).Count | Should -Be 1
+        $Ast = [System.Management.Automation.Language.Parser]::ParseFile($OZOTestPsm1Path, [ref]$null, [ref]$null)
+        $Writes = @($Ast.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $Node.Static -and $Node.Expression.TypeName.FullName -match '^(System\.)?IO\.(File|Directory|FileInfo|DirectoryInfo)$' -and $Node.Member.Value -match '^(Write|Create|Delete|Move|Copy|Replace|Append|Set)' }, $true))
+        $Writes.Count | Should -Be 1
+        $Owner = $Writes[0].Parent
+        While ($Owner -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $Owner = $Owner.Parent }
+        $Owner.Name | Should -Be "Write-OZOFilesByteArray"
     }
     It "reaches the class methods with the Write-OZOProvider double" {
         $null = Get-OZODirectorySummary -Path (Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "missing")
