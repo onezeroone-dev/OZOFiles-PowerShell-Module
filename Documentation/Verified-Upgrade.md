@@ -1,9 +1,10 @@
 # Verified upgrade across the code-signing certificate change
 
 One Zero One's PowerShell modules (OZO, OZOAD, OZOFiles, OZOLogger,
-OZORegistry and OZOStrings) are signed with Andy Lievertz's (One Zero One)
-code-signing certificates. Newer versions are signed with a new certificate
-(Sectigo) than older ones (SSL.com). Because the signer changed,
+OZORegistry, OZOStrings and OZOTaskScheduler) are signed with Andy
+Lievertz's (One Zero One) code-signing certificates. Newer versions are signed with a new certificate
+(Sectigo) than older ones (SSL.com); OZOTaskScheduler has only ever been
+signed with the Sectigo certificate. Because the signer changed,
 `Install-Module` and `Update-Module` won't install a newer version over an
 older one: the error says the Authenticode issuer of the new version
 doesn't match the installed one (for OZOLogger 1.2.0, that it "is not
@@ -34,7 +35,12 @@ accepts each of those files only if its SHA256 hash matches the released
 file: `1DCD2DDB000F36DEFF8D15E0C1B7D6D9AD75F9B5D49F63D63786C47ACC36003C`
 for OZOLogger 1.2.0 and
 `6E8CCD7234BA083A903D6A0B57EBD7F872FBB5BE48F72EA0A78B16157481663E` for
-OZO 1.9.0. Later versions (OZOLogger 1.2.1, OZO 1.9.1) are fully signed.
+OZO 1.9.0. OZOTaskScheduler 1.1.0 was published the same way, with an
+unsigned `OZOTaskScheduler.psd1`, which the check accepts only if its
+SHA256 hash is
+`B31FE0E0F905AC4AB5979CC24A60FCFDE99AE65D221D6D5A80833318CD771CE2`. Later
+versions (OZOLogger 1.2.1, OZO 1.9.1 and OZOTaskScheduler 1.1.1) are fully
+signed.
 
 `LICENSE` and `PSGetModuleInfo.xml` are accepted without a check when they
 sit beside a module's manifest, because they're data, not code. Any other
@@ -55,6 +61,8 @@ provider.
 
 Paste this whole block. It defines the check, the list of module folders to
 check, and what the check trusts.
+
+The code on this page may be copied, changed and reused without restriction.
 
 ```powershell
 Function Test-OZOModuleFile {
@@ -149,12 +157,13 @@ Function Get-OZOModuleRoot {
 }
 # Thumbprints of Andy Lievertz's (One Zero One) code-signing certificates: Sectigo (current, expires 2027-09-14) and SSL.com (old, expired 2025-11-16)
 $OZOThumbprints = @('19427FB7C35C0984D42122170FA173B9242D529D', 'A3578C21BB902AFE618CF8E8E052607060227971')
-# OZOLogger 1.2.0 and OZO 1.9.0 were published with unsigned manifests; these are their SHA256 hashes, checked against the v1.2.0 and v1.9.0 release tags on GitHub
+# OZOLogger 1.2.0, OZO 1.9.0 and OZOTaskScheduler 1.1.0 were published with unsigned manifests; these are their SHA256 hashes, checked against the v1.2.0, v1.9.0 and v1.1.0 release tags on GitHub
 $OZOPinnedFiles = @(
     @{ Name = 'OZOLogger.psd1'; Sha256 = '1DCD2DDB000F36DEFF8D15E0C1B7D6D9AD75F9B5D49F63D63786C47ACC36003C' },
-    @{ Name = 'OZO.psd1'; Sha256 = '6E8CCD7234BA083A903D6A0B57EBD7F872FBB5BE48F72EA0A78B16157481663E' }
+    @{ Name = 'OZO.psd1'; Sha256 = '6E8CCD7234BA083A903D6A0B57EBD7F872FBB5BE48F72EA0A78B16157481663E' },
+    @{ Name = 'OZOTaskScheduler.psd1'; Sha256 = 'B31FE0E0F905AC4AB5979CC24A60FCFDE99AE65D221D6D5A80833318CD771CE2' }
 )
-$OZOModuleNames = @('OZO', 'OZOAD', 'OZOFiles', 'OZOLogger', 'OZORegistry', 'OZOStrings')
+$OZOModuleNames = @('OZO', 'OZOAD', 'OZOFiles', 'OZOLogger', 'OZORegistry', 'OZOStrings', 'OZOTaskScheduler')
 ```
 
 ### 2. Save the module and its dependencies to a new private folder
@@ -166,7 +175,7 @@ changed them.
 
 ```powershell
 $Name    = 'OZOLogger'
-$Version = '1.2.0'
+$Version = '1.2.1'
 $Save = Join-Path -Path $env:TEMP -ChildPath ('OZO-Verify-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $Save -ErrorAction Stop | Out-Null
 # PowerShellGet (Windows PowerShell 5.1 and PowerShell 7)
