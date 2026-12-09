@@ -28,10 +28,13 @@ Signatures made with the SSL.com certificate stay valid after it expired
 because they carry a timestamp from before expiry; the check requires a
 timestamp on every signature.
 
-OZOLogger 1.2.0 was published with an unsigned manifest
-(`OZOLogger.psd1`); its other code is signed. The check accepts that one
-file only if its SHA256 hash matches the released file,
-`1DCD2DDB000F36DEFF8D15E0C1B7D6D9AD75F9B5D49F63D63786C47ACC36003C`.
+OZOLogger 1.2.0 and OZO 1.9.0 were published with unsigned manifests
+(`OZOLogger.psd1` and `OZO.psd1`); their other code is signed. The check
+accepts each of those files only if its SHA256 hash matches the released
+file: `1DCD2DDB000F36DEFF8D15E0C1B7D6D9AD75F9B5D49F63D63786C47ACC36003C`
+for OZOLogger 1.2.0 and
+`6E8CCD7234BA083A903D6A0B57EBD7F872FBB5BE48F72EA0A78B16157481663E` for
+OZO 1.9.0. Later versions (OZOLogger 1.2.1, OZO 1.9.1) are fully signed.
 
 `LICENSE` and `PSGetModuleInfo.xml` are accepted without a check when they
 sit beside a module's manifest, because they're data, not code. Any other
@@ -146,8 +149,11 @@ Function Get-OZOModuleRoot {
 }
 # Thumbprints of Andy Lievertz's (One Zero One) code-signing certificates: Sectigo (current, expires 2027-09-14) and SSL.com (old, expired 2025-11-16)
 $OZOThumbprints = @('19427FB7C35C0984D42122170FA173B9242D529D', 'A3578C21BB902AFE618CF8E8E052607060227971')
-# OZOLogger 1.2.0 was published with an unsigned manifest; this is its SHA256, checked against the v1.2.0 release tag on GitHub
-$OZOPinnedFiles = @(@{ Name = 'OZOLogger.psd1'; Sha256 = '1DCD2DDB000F36DEFF8D15E0C1B7D6D9AD75F9B5D49F63D63786C47ACC36003C' })
+# OZOLogger 1.2.0 and OZO 1.9.0 were published with unsigned manifests; these are their SHA256 hashes, checked against the v1.2.0 and v1.9.0 release tags on GitHub
+$OZOPinnedFiles = @(
+    @{ Name = 'OZOLogger.psd1'; Sha256 = '1DCD2DDB000F36DEFF8D15E0C1B7D6D9AD75F9B5D49F63D63786C47ACC36003C' },
+    @{ Name = 'OZO.psd1'; Sha256 = '6E8CCD7234BA083A903D6A0B57EBD7F872FBB5BE48F72EA0A78B16157481663E' }
+)
 $OZOModuleNames = @('OZO', 'OZOAD', 'OZOFiles', 'OZOLogger', 'OZORegistry', 'OZOStrings')
 ```
 
