@@ -2,6 +2,12 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-08 (release 1.2.0)
+
+- Agents: consultant
+- Working-tree line endings fixed (8 files LF or mixed on disk; index already LF; re-checked out as CRLF, nothing to commit).
+- The human confirmed the drop-box behaviour change (D7). merge-release: PR #3 squash-merged as `308cd58`; release v1.2.0 at https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/releases/tag/v1.2.0. `development` rebuilt from `main`. Gallery publish waits for the human.
+
 ## 2026-12-08 (night, docs only)
 
 - Agents: consultant

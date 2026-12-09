@@ -124,3 +124,13 @@ wrong or surprising result that a working caller could plausibly rely on.
   probe goes through the guarded wrapper; drop box; `Lab [1]` leaves no
   probe. The new pins (Q5, Q6, F3, F6-F9, M03, junctions, log message,
   registry/device paths, ADS) pass on 0bdcc1f by design.
+
+## D7: Drop-box folders report writable (2026-12-08)
+
+- **Decision:** keep 1.2.0's answer: `Test-OZOPath -Writable` on a folder
+  where files can be created but not deleted returns True and leaves
+  nothing behind (1.1.0 returned False and left its probe file there).
+- **Why:** True is the honest answer to "can files be written here", and
+  the leftover probe file was a real bug. The human confirmed it before the
+  1.2.0 merge-release, agreeing with Pshelly and the consultant.
+- **Revisit if:** a caller relies on drop boxes reporting not writable.

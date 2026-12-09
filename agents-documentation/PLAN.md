@@ -21,7 +21,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` pending · `[-]` dropped
   help, Documentation pages, README, Verified-Upgrade page; Lawra passed.
 - [x] **M4: Automated test suite** (2026-12-08): 165 Pester tests on
   TestDrive with guard mocks; Contesta Green and sound, releasable.
-- [ ] **M5: Release 1.2.0**: waits for the human's go-ahead for merge-release.
+- [x] **M5: Release 1.2.0** (2026-12-08): merged and released on GitHub;
+  Gallery publish by the human.
 - [ ] **M6: Test follow-ups** from Contesta's final audit (STATUS step 2).
 
 ## Plan variants

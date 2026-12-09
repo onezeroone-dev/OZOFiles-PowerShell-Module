@@ -2,7 +2,12 @@
 
 Last handoff: 2026-12-08
 
-OZOFiles **1.2.0** is ready for release on `development`. Pshelly built a
+**Released: v1.2.0** (2026-12-08, merge `308cd58`,
+https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/releases/tag/v1.2.0).
+Not yet on the PowerShell Gallery: the human signs and publishes (next
+step 1).
+
+OZOFiles **1.2.0** history: Pshelly built a
 Pester suite on `TestDrive:` (guard mocks refuse any write outside it) and
 fixed the verified bugs under the consultant's broken-to-correct rule (D2,
 D5, D6): `Test-OZOPath` wrote its probe file without `-Writable`, folder
@@ -20,13 +25,16 @@ and `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-Unit
 
 ## Blocker
 
-None. merge-release waits for the human's go-ahead.
+None.
 
 ## Next steps
 
-1. **Ask the human:** "OK to run merge-release for OZOFiles v1.2.0?" and the
-   questions below. The human signs (Sectigo; first Sectigo-signed
-   version) and publishes.
+1. **The human:** sign (Sectigo) and publish 1.2.0 with
+   OZO-Publish-PowerShell 2.0.0 (its config already says 1.2.0). Then the
+   consultant verifies: `powershell.exe -NoProfile -File
+   .\ozo-publish-powershell.ps1 -Name OZOFiles -VerifyOnly` in that repo,
+   plus the Verified-Upgrade steps 1-3 (`Documentation/Verified-Upgrade.md`)
+   on a fresh `Save-Module` (OZOFiles, OZO, OZOLogger).
 2. **Test follow-ups (Pshelly), not blocking** (Contesta's final audit; her
    mutants in [KNOWLEDGE.md](KNOWLEDGE.md)): `OZODirectorySummary.Tests.ps1:210-225`
    assert `problemPaths` empty and no hidden file in `longPaths` (M47);
@@ -55,7 +63,5 @@ None. merge-release waits for the human's go-ahead.
   dependency at the next major.
 - Alternate data streams: pwsh 7 writes the stream, 5.1 refuses. Refuse a
   `:` after the drive letter in both? (Pshelly recommends.)
-- Drop-box folders now report writable (D6, was False with a leftover file):
-  confirm.
 - The human's SID and profile path stay in git history from the 1.0.0
   docs (Lawra: low exposure, don't rewrite public history).
