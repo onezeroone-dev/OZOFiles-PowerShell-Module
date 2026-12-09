@@ -1,0 +1,31 @@
+# Plan
+
+## Goal
+
+OZOFiles is well understood by the agents, its confirmed bugs are fixed
+with regression tests and without breaking existing callers, its comments
+and docs follow the OZO house style, and it has an automated Pester suite
+that runs in pwsh 7 and Windows PowerShell 5.1 on a normal workstation.
+
+## Milestones
+
+Legend: `[x]` done · `[~]` in progress · `[ ]` pending · `[-]` dropped
+
+- [x] **M1: Understand the project** (2026-12-08): every function's and
+  the class's behaviour is pinned by tests; KNOWLEDGE.md. Plan:
+  [plans/ozofiles-powershell-module-onboarding-plan-1.md](plans/ozofiles-powershell-module-onboarding-plan-1.md)
+- [x] **M2: Initial code review** (2026-12-08): bugs fixed under the
+  consultant's broken-to-correct rule (D2, D5, D6), dependencies declared
+  (D3), behaviour changes held for the human (D4); PaulBlart reviewed.
+- [x] **M3: Comments and documentation pass with Commela** (2026-12-08):
+  help, Documentation pages, README, Verified-Upgrade page; Lawra passed.
+- [x] **M4: Automated test suite** (2026-12-08): 165 Pester tests on
+  TestDrive with guard mocks; Contesta Green and sound, releasable.
+- [ ] **M5: Release 1.2.0**: waits for the human's go-ahead for merge-release.
+- [ ] **M6: Test follow-ups** from Contesta's final audit (STATUS step 2).
+
+## Plan variants
+
+| Plan file | Status | Notes |
+|---|---|---|
+| `plans/ozofiles-powershell-module-onboarding-plan-1.md` | Selected | Onboarding plan written by Pshelly, 2026-12-04 |

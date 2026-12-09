@@ -1,0 +1,179 @@
+# Knowledge
+
+Labels: **Verified** (observed or tested, with evidence) · **Inferred**
+(reasoned, not tested) · **Hypothesis** (to be tested)
+
+## Environment and commands
+
+- **Tests (Pester 5.5+, unelevated, both editions):**
+  - `pwsh -NoProfile -File .\Tests\Invoke-UnitTests.ps1`
+  - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1`
+
+  Exit 0 only when the whole run passed; refuses an elevated session; warns
+  about skipped tests. **Verified** 2026-12-08 (Pester 6.2.0): 165 passed,
+  0 failed in pwsh 7 and in 5.1.26100 (after D6). Characterisation run on 1.1.0
+  (commit a69f300): 34 failures in each edition, all expected.
+- **Static checks:** `Invoke-ScriptAnalyzer -Path . -Recurse -Settings
+  .\PSScriptAnalyzerSettings.psd1`. **Verified** 2026-12-08 (PSScriptAnalyzer
+  1.25.0): 0 findings, also at Information severity.
+- **Test safety layers** (`Tests/Support/`): all file work is in Pester's
+  `TestDrive:`. The lists live in `Import-OZOFilesUnderTest.ps1`:
+  `$OZOTestGuardedCommands` (New-Item, Remove-Item, Set-Content,
+  Add-Content, Clear-Content, Set-Item, Clear-Item, Copy-Item, Move-Item,
+  Rename-Item, Set-Acl) get module-scope mocks that refuse any target
+  outside TestDrive, then call the real cmdlet with the calling function's
+  `-WhatIf` (a mock body doesn't inherit `$WhatIfPreference`; see
+  `Get-OZOCallerWhatIf`). `$OZOTestGuardedWrappers` (the private
+  `Write-OZOFilesByteArray` and `New-OZOFilesProbeFile`, the only static
+  .NET writes) are guarded by `Assert-OZOTestDriveDotNetPath`, which accepts
+  only fully qualified `X:\` paths inside TestDrive, because .NET resolves
+  relative paths against `[Environment]::CurrentDirectory` (Contesta's
+  mutant M37 wrote a real file to the repo root through the old,
+  location-based check), then run the real wrapper. AST tests in
+  `Module.Tests.ps1` check that every command the module calls is guarded,
+  on `$OZOTestReadOnlyCommands`, or defined in the module, and that the
+  static .NET File/FileStream calls are exactly the known four.
+  `Write-OZOProvider` is replaced by a recording double. Tests that change
+  `[Environment]::CurrentDirectory` restore it in `finally`.
+- **Shared pitfalls:** read
+  `~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md` before
+  PowerShell or Pester work.
+
+## Architecture and key facts
+
+- One script module, `OZOFiles/OZOFiles.psm1`, version 1.2.0 on
+  `development` (1.1.0 on the Gallery), `PowerShellVersion = '5.1'`,
+  `CompatiblePSEditions` Desktop and Core, strict mode, explicit
+  `FunctionsToExport` (6 functions), `VariablesToExport = @()`. Exports:
+  Get-OZOChildWriteTime, Get-OZODirectorySummary, Get-OZOFileIsLocked,
+  Get-OZOFileToBase64, Set-OZOBase64ToFile, Test-OZOPath. Class:
+  `OZODirectorySummary`. Private: `Test-OZOFilesReadable` (correct
+  readability, writes nothing; used by the class), `Write-OZOFilesByteArray`
+  (WriteAllBytes wrapper). **Verified** 2026-12-08.
+- `RequiredModules`: OZO 1.6.0 (unused by the code, kept: see D3) and
+  OZOLogger 1.1.0 (`Write-OZOProvider`, added in OZOLogger 1.1.0, is called
+  by `OZODirectorySummary.ValidateEnvironment()`). OZO doesn't require
+  OZOLogger, so 1.1.0 depended on it undeclared. **Verified** 2026-12-08.
+- The manifest is UTF-8 with BOM (it was UTF-16 LE until 1.2.0).
+- `SupportsShouldProcess` stays on the read-only functions
+  (Get-OZOChildWriteTime, Get-OZOFileToBase64, Test-OZOPath) only so that
+  callers passing `-WhatIf`/`-Confirm` keep working; suppressed in
+  PSScriptAnalyzer with that justification. Set-OZOBase64ToFile now calls
+  `ShouldProcess` before its probe and write.
+- Known callers (2026-12-08 grep of the Orchestrator): AD-Active-Users-Report,
+  AD-Lab-Create-VMs, AD-Manage-Delegations, OZO-Lab-Create-VMs and
+  OZO-Linux-Lab-Create-VMs call `Test-OZOPath -Writable` on folders only;
+  AD-Windows-Enumerate-Directory-Users calls `Get-OZODirectorySummary`. All
+  also require OZOLogger. Gallery downloads: 57 (2026-12-08).
+
+## Pitfalls and fixes
+
+Observed 2026-12-08 in pwsh 7 and 5.1 by the characterisation suite on
+1.1.0. Fixed in 1.2.0 unless marked **Held** (see DECISIONS.md D2 and the
+open questions in D4).
+
+- **Fixed:** `OZODirectorySummary` never set `Validates` to False
+  (`-eq` for `=`); `totalSizeBytes` counted each subfolder as 1 byte
+  (PowerShell's intrinsic `.Length` of 1 on a DirectoryInfo); explicit child
+  ACEs were never collected (`Where-Object IsInherited` on the ACL object);
+  children named with `[`/`]` became problem paths (`Get-Item -Path`);
+  `newestChildWriteTime` was always the time of the check, because the
+  readability check wrote a probe file into the folder; an empty folder
+  logged an error event and didn't validate.
+- **Fixed:** `Test-OZOPath` wrote its probe file even without `-Writable`
+  (so `Get-OZOChildWriteTime` wrote into the folder it inspected).
+- **Fixed:** `Get-OZOFileToBase64` failed on PSDrive paths (passed
+  `Resolve-Path`'s `TestDrive:\...` to .NET), returned "File not found" for
+  read-only files, and threw on a non-empty folder.
+- **Fixed:** `Set-OZOBase64ToFile` wrote nothing for a bare file name,
+  resolved relative and PSDrive paths with .NET (process directory), returned
+  `$null` instead of False for a missing folder, and ignored
+  `ShouldProcess` (`-WhatIf` was safe only by accident).
+- **Fixed:** pipeline functions processed only the last item (no `Process`
+  block); `Get-OZOFileIsLocked -Path @(a,b)` returned one wrong True.
+- **Fixed:** a `# Parameters` comment right after `#>` corrupted
+  `Get-OZOFileIsLocked`'s `.LINK`.
+- **Held (Q1):** `Test-OZOPath` on a file: normal file readable True,
+  writable **False**; read-only file readable **False**, writable **True**.
+- **Held (Q2):** `Test-OZOPath` says an empty folder isn't readable.
+- **Held (Q3):** `Test-OZOPath -Writable -WhatIf` returns False (probe
+  skipped).
+- **Held (Q4):** `Get-OZOFileIsLocked` returns True for a read-only file.
+- **Held (Q5):** public path parameters use `-Path` (wildcard) semantics, so
+  a user-supplied path containing `[` or `]` fails.
+- **Held (Q6):** `Get-ChildItem` without `-Force` skips hidden and system
+  items in `Get-OZODirectorySummary` and `Get-OZOChildWriteTime`, and
+  access-denied folders are written as errors rather than recorded as
+  problem paths.
+- **Held (Q7):** `Set-OZOBase64ToFile` with invalid Base-64 raises a
+  `MethodInvocationException` wrapping a `FormatException`: terminating
+  inside a caller's `try` or with `-ErrorAction Stop`; otherwise it writes
+  the error and returns False (before fix D5 it returned True if a file
+  already existed at Path). Any existing file is left unchanged.
+- **Fixed (D5):** `Get-OZODirectorySummary` returned no object for a folder
+  whose own ACL holds `ALL APPLICATION PACKAGES` (S-1-15-2-1): `Get-Acl`'s
+  `.Access` gives NTAccount references, and that one doesn't translate back
+  to a SID. Now reads `GetAccessRules($true, $x, [SecurityIdentifier])`, so
+  no translation happens (root and children).
+- **Fixed (D5):** `Set-OZOBase64ToFile` returned True after a failed write
+  when something already existed at Path (it only ran `Test-Path`). The
+  wrapper now returns True on success and raises a terminating error for the
+  calling statement on failure, so the assignment never completes.
+- **Fixed (D6):** `Test-OZOPath -Writable` used `New-Item` then
+  `Remove-Item -Path` (a wildcard), so a failed or mismatched delete left the
+  probe file (folders with `[`/`]`, drop boxes). Now one `FileStream`
+  (`CreateNew`, `DeleteOnClose`) in the folder `Get-Item` resolved, or the
+  literal Path when `Get-Item` matches nothing (`Lab [1]`, as 1.1.0). A drop
+  box (create allowed, delete denied) now reports True (1.1.0: False plus a
+  leftover file). `Set-OZOBase64ToFile` escapes the folder for its check
+  (L1) and refuses non-FileSystem and `\\?\`/`\\.\` paths (L3).
+- **Held (D6):** `Set-OZOBase64ToFile` to an alternate data stream
+  (`f.txt:name`): pwsh 7 writes the stream and returns True; 5.1 raises
+  `NotSupportedException` (False outside a `try`).
+- **Verified:** `Get-ChildItem -Recurse` follows no junctions in 5.1 or 7
+  (a junction loop and an escaping junction are listed, not entered), and
+  skips hidden items (not descending hidden folders) but lists system-only
+  items. `Get-Item -Path 'Lab [1]'` returns nothing and no error when only
+  the literal folder exists, and returns `a1` when `a1` exists beside
+  `a[1]`.
+- **Mutants run by Pshelly** (scratchpad copies, child processes):
+  1.1.0 code vs the D2 suite (34 killed); 5bc5a91 vs D5 tests (5 killed);
+  0bdcc1f vs D6 tests (10 killed, listed in D6); "L1 escape removed"
+  (Set-OZOBase64ToFile checks `$Directory` unescaped): killed by "checks
+  'a[1]' itself, not 'a1'". Contesta's M01-M49 to be added at handoff.
+- **Testing without the caller's `try`:** Pester runs every test inside a
+  `try`, so a statement-terminating error always propagates there. Use
+  `Invoke-OZOOutsideTry` (nested pipeline in the current runspace; mocks and
+  guards still apply). `-ErrorVariable` on a failed write shows 3 records
+  (nested catch); the error stream has 1. **Verified** 2026-12-08, 5.1 and 7.
+- **Verified, kept:** `Get-OZOChildWriteTime` on an empty folder returns
+  1970-01-01 with or without `-Oldest` (the old hypothesis that `-Oldest`
+  returned the current time was wrong).
+
+## Hypotheses to test
+
+- None open.
+
+## Contesta's mutants (2026-12-08; harnesses in the scratchpad, not kept)
+
+Audit at 0bdcc1f, final run at 7a0338f (each mutant on a plain copy, child
+Pester with the process directory in a sandbox). **Killed** (final): M01
+Validates; M02 folders in size; M03 inherited child rules; M04 child SIDs;
+M06 class uses -Writable; M07 newest inverted; M08 longPaths `-gt`; M09
+root SIDs; M10b child SID de-dup; M11 empty folder time; M12
+Write-OZOProvider removed; M13 ErrorMessage; M14/M15 Test-OZOFilesReadable;
+M16b byte writer; M17-M32 and M34-M36 (see the audit list: -Oldest,
+ChildWriteTime, IsLocked, Truncate, ReadAllBytes, Result reset, FileInfo,
+ShouldProcess, writtenFile, missing folder, Split-Path); M21 `-Force` in
+ChildWriteTime; M27/M44 `-LiteralPath`; M29 Base64 catch error; M37 raw
+relative path (now refused by the guard before any write); M41/M42 Q1/Q2
+fixed; M45/M49 Process to End; M46; M48 strict mode. New: N01 probe without
+DeleteOnClose; N02/N02b CreateNew changed; N05 WildcardPattern.Escape
+removed; N06 probe folder from raw Path; N08 probe ShouldProcess bypassed;
+N09-N13. **Survived:** M10 (folder's own SID de-dup), M47 (`-Force` in the
+summary: hidden items go to problemPaths), N03/N03b (FileSystem provider
+check: needs a rooted non-FileSystem provider such as Cert:), N04/N14
+(device-path check: the test passes through Test-OZOPath instead), M05
+(child `-Path`: needs a child named `x[`), and B1-B4 (redirection, `using
+namespace`, FileInfo cast, Activator bypass the AST safety inventories).
+Equivalent: M38, N07, M33b. Follow-ups in STATUS.md step 2.
