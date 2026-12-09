@@ -22,7 +22,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` pending · `[-]` dropped
 - [x] **M4: Automated test suite** (2026-12-08): 165 Pester tests on
   TestDrive with guard mocks; Contesta Green and sound, releasable.
 - [x] **M5: Release 1.2.0** (2026-12-08): merged and released on GitHub;
-  Gallery publish by the human.
+  on the PowerShell Gallery, fully signed, verified by the consultant.
 - [ ] **M6: Test follow-ups** from Contesta's final audit (STATUS step 2).
 
 ## Plan variants

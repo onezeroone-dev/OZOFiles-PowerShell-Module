@@ -1,11 +1,15 @@
 # Status: resume here
 
-Last handoff: 2026-12-08
+Last handoff: 2026-12-08 (release closed out)
 
 **Released: v1.2.0** (2026-12-08, merge `308cd58`,
 https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/releases/tag/v1.2.0).
-Not yet on the PowerShell Gallery: the human signs and publishes (next
-step 1).
+On the PowerShell Gallery, fully signed (the human published it with
+OZO-Publish-PowerShell 2.0.0). Verified 2026-12-08 by the consultant: the
+tool's `-VerifyOnly` (Verified) and the independent Verified-Upgrade check
+on a fresh `Save-Module` (OZOFiles 1.2.0, OZO 1.9.1, OZOLogger 1.2.1: every
+`.psd1`/`.psm1` signed by Sectigo `19427FB7...529D`, timestamped; 0
+failures).
 
 OZOFiles **1.2.0** history: Pshelly built a
 Pester suite on `TestDrive:` (guard mocks refuse any write outside it) and
@@ -29,13 +33,7 @@ None.
 
 ## Next steps
 
-1. **The human:** sign (Sectigo) and publish 1.2.0 with
-   OZO-Publish-PowerShell 2.0.0 (its config already says 1.2.0). Then the
-   consultant verifies: `powershell.exe -NoProfile -File
-   .\ozo-publish-powershell.ps1 -Name OZOFiles -VerifyOnly` in that repo,
-   plus the Verified-Upgrade steps 1-3 (`Documentation/Verified-Upgrade.md`)
-   on a fresh `Save-Module` (OZOFiles, OZO, OZOLogger).
-2. **Test follow-ups (Pshelly), not blocking** (Contesta's final audit; her
+1. **Test follow-ups (Pshelly), not blocking** (Contesta's final audit; her
    mutants in [KNOWLEDGE.md](KNOWLEDGE.md)): `OZODirectorySummary.Tests.ps1:210-225`
    assert `problemPaths` empty and no hidden file in `longPaths` (M47);
    folder's own duplicate SID (M10); Cert:-drive test for the FileSystem
