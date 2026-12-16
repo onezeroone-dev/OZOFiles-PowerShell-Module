@@ -2,6 +2,13 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-15 (1.3.0 development, function consolidation)
+
+- Agents: consultant, Pshelly, PaulBlart, Commela, Contesta
+- Added six ACL, link and download-mark functions from the OZO Lab scripts and Installer-Customizer; version 1.3.0 on `development`.
+- PaulBlart: 0 critical/high, 2 medium and 4 low, all fixed except #5 (a Lab-Customize-ISOs change, Phase 2) and #9 (a question for the human); `Set-OZOBase64ToFile` device-path gap fixed too.
+- Contesta: Green and sound at 315 per edition (mutants T00-T40 in KNOWLEDGE.md); Pshelly then killed T11 with a real access-denied test (317 per edition).
+
 ## 2026-12-08 (release 1.2.0)
 
 - Agents: consultant

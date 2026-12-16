@@ -134,3 +134,10 @@ wrong or surprising result that a working caller could plausibly rely on.
   the leftover probe file was a real bug. The human confirmed it before the
   1.2.0 merge-release, agreeing with Pshelly and the consultant.
 - **Revisit if:** a caller relies on drop boxes reporting not writable.
+
+## D8: Consolidated ACL functions fail closed, narrowing is opt-in (2026-12-15)
+
+- **Decision:** `New-OZODirectoryWithSecurity` reads the ACL back, refuses links in any parent and needs `-CreateParents` to create missing ones; `Get-OZOAclWriter` reports every non-trusted writer and a non-admin owner by default, with opt-in `-IdentityFilter`, `-ExcludeInheritOnly` and `-Right` to narrow it; `Set-OZOBase64ToFile` refuses `//?/` and `//./` device paths (a fix to its published guard).
+- **Alternatives:** copy the scripts' versions unchanged.
+- **Why:** .NET silently returns an existing folder without applying the ACL (Pshelly, verified); PaulBlart's review. The human asked for fixes now rather than later.
+- **Revisit if:** a caller needs to create into an existing folder tree it doesn't control.
