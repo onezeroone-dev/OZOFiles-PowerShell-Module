@@ -10,7 +10,10 @@ Labels: **Verified** (observed or tested, with evidence) · **Inferred**
   - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-UnitTests.ps1`
 
   Exit 0 only when the whole run passed; refuses an elevated session; warns
-  about skipped tests. **Verified** 2026-12-08 (Pester 6.2.0): 165 passed,
+  about skipped tests. **Verified** 2026-12-15 (Contesta, 1.3.0 uncommitted,
+  Pester 6.2.0, pwsh 7.6.11 and 5.1.26100.10248): 315 passed, 0 failed,
+  0 skipped in each edition; PSScriptAnalyzer 1.25.0: 0 findings.
+  Earlier: **Verified** 2026-12-08 (Pester 6.2.0): 165 passed,
   0 failed in pwsh 7 and in 5.1.26100 (after D6). Characterisation run on 1.1.0
   (commit a69f300): 34 failures in each edition, all expected.
 - **Static checks:** `Invoke-ScriptAnalyzer -Path . -Recurse -Settings
@@ -177,3 +180,32 @@ check: needs a rooted non-FileSystem provider such as Cert:), N04/N14
 (child `-Path`: needs a child named `x[`), and B1-B4 (redirection, `using
 namespace`, FileInfo cast, Activator bypass the AST safety inventories).
 Equivalent: M38, N07, M33b. Follow-ups in STATUS.md step 2.
+
+## Contesta's mutants, 1.3.0 (2026-12-15; harness in the scratchpad, not kept)
+
+Each mutant ran on a plain copy against the full pwsh 7 suite; control T00
+(comment change) passed. **Killed:** T01 owner compare; T02 protection
+check; T03 default-owner list; T07 pre-create reparse check; T08
+post-create reparse check; T09 parent walk; T13 device check after
+GetFullPath; T15 Set-OZOBase64ToFile `//?/` regex reverted; T16 Deny
+counted; T17 GENERIC_WRITE dropped from the mask; T19 CREATOR OWNER not
+skipped; T20 OWNER RIGHTS ignored; T21 owner never returned; T22 owner
+outside IdentityFilter; T24 Deny skipped in Test-OZOAdminOnlyAcl; T25 any
+stream counts as the mark; T26 Get-OZOReparsePoint fails open; T27 Recurse
+without `-Force`; T28 unlistable folder swallowed; T29 Ancestors ignored;
+T30 Recurse enters links; T31 admin owner not set; T32 Get-Acl `-Path`;
+T33 CreateParents ignored; T34 ShouldProcess bypassed; T38 no unwrapping
+of MethodInvocationException; T40 Zone check throws. **Survived, then
+killed by tests Contesta added:** T04/T05 rule signature without rights or
+inheritance/propagation flags; T06 per-level existence re-check removed;
+T12 FileSystem provider check removed (Cert:\ reads as rooted); T23
+Test-OZOAdminOnlyAcl ignores inherited entries; T39 Get-OZOAclWriter
+ignores inherited entries; T11 Test-OZOFilesEntry returns False instead
+of raising when attributes can't be read (Pshelly's test denies this
+account ReadAttributes on the entry and ListDirectory on its parent: .NET
+falls back to listing the parent when GetFileAttributesEx is denied, so
+both are needed; unelevated, 5.1 and 7). **Equivalent:** T10 (Test-Path also returns
+True for a dangling junction, 5.1 and 7), T14 (first device check: the
+second, after GetFullPath, always catches it; GetFullPath keeps `\\?\` in
+both editions), T37 (IsPathRooted: FileSystem provider paths are always
+rooted). **Survived, open:** none.

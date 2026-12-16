@@ -5,12 +5,18 @@ BeforeAll {
     $script:RepoRoot = (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath "..\..")).ProviderPath
     $script:ChangelogPath = Join-Path -Path $script:RepoRoot -ChildPath "CHANGELOG.md"
     $script:Exported = @(
+        "Get-OZOAclWriter",
         "Get-OZOChildWriteTime",
         "Get-OZODirectorySummary",
         "Get-OZOFileIsLocked",
         "Get-OZOFileToBase64",
+        "Get-OZOReparsePoint",
+        "New-OZOAdminOnlyDirectorySecurity",
+        "New-OZODirectoryWithSecurity",
         "Set-OZOBase64ToFile",
-        "Test-OZOPath"
+        "Test-OZOAdminOnlyAcl",
+        "Test-OZOPath",
+        "Test-OZOZoneIdentifier"
     )
 }
 
@@ -120,7 +126,7 @@ Describe "Module manifest" {
 }
 
 Describe "Public API (backwards compatibility guard)" {
-    It "exports exactly the six documented functions" {
+    It "exports exactly the twelve documented functions" {
         @((Get-Module -Name OZOFiles).ExportedFunctions.Keys | Sort-Object) | Should -Be ($script:Exported | Sort-Object)
         @($script:Manifest.FunctionsToExport | Sort-Object) | Should -Be ($script:Exported | Sort-Object)
     }
@@ -140,6 +146,20 @@ Describe "Public API (backwards compatibility guard)" {
         @{ Function = "Set-OZOBase64ToFile"; Name = "Path"; Type = "System.String"; Mandatory = $true }
         @{ Function = "Test-OZOPath"; Name = "Path"; Type = "System.String"; Mandatory = $true }
         @{ Function = "Test-OZOPath"; Name = "Writable"; Type = "System.Management.Automation.SwitchParameter"; Mandatory = $false }
+        @{ Function = "Get-OZOAclWriter"; Name = "LiteralPath"; Type = "System.String"; Mandatory = $true }
+        @{ Function = "Get-OZOAclWriter"; Name = "AclObject"; Type = "System.Security.AccessControl.FileSystemSecurity"; Mandatory = $true }
+        @{ Function = "Get-OZOAclWriter"; Name = "IdentityFilter"; Type = "System.String[]"; Mandatory = $false }
+        @{ Function = "Get-OZOAclWriter"; Name = "ExcludeInheritOnly"; Type = "System.Management.Automation.SwitchParameter"; Mandatory = $false }
+        @{ Function = "Get-OZOAclWriter"; Name = "Right"; Type = "System.Security.AccessControl.FileSystemRights"; Mandatory = $false }
+        @{ Function = "Get-OZOReparsePoint"; Name = "LiteralPath"; Type = "System.String"; Mandatory = $true }
+        @{ Function = "Get-OZOReparsePoint"; Name = "Ancestors"; Type = "System.Management.Automation.SwitchParameter"; Mandatory = $false }
+        @{ Function = "Get-OZOReparsePoint"; Name = "Recurse"; Type = "System.Management.Automation.SwitchParameter"; Mandatory = $false }
+        @{ Function = "New-OZODirectoryWithSecurity"; Name = "LiteralPath"; Type = "System.String"; Mandatory = $true }
+        @{ Function = "New-OZODirectoryWithSecurity"; Name = "Security"; Type = "System.Security.AccessControl.DirectorySecurity"; Mandatory = $true }
+        @{ Function = "New-OZODirectoryWithSecurity"; Name = "CreateParents"; Type = "System.Management.Automation.SwitchParameter"; Mandatory = $false }
+        @{ Function = "Test-OZOAdminOnlyAcl"; Name = "RequireAdminOwner"; Type = "System.Management.Automation.SwitchParameter"; Mandatory = $false }
+        @{ Function = "Test-OZOAdminOnlyAcl"; Name = "AclObject"; Type = "System.Security.AccessControl.FileSystemSecurity"; Mandatory = $true }
+        @{ Function = "Test-OZOZoneIdentifier"; Name = "LiteralPath"; Type = "System.String"; Mandatory = $true }
     ) {
         $Parameter = (Get-Command -Name $Function).Parameters[$Name]
         $Parameter | Should -Not -BeNullOrEmpty
@@ -151,6 +171,7 @@ Describe "Public API (backwards compatibility guard)" {
         @{ Function = "Get-OZOFileToBase64" }
         @{ Function = "Set-OZOBase64ToFile" }
         @{ Function = "Test-OZOPath" }
+        @{ Function = "New-OZODirectoryWithSecurity" }
     ) {
         (Get-Command -Name $Function).Parameters.Keys | Should -Contain "WhatIf"
         (Get-Command -Name $Function).Parameters.Keys | Should -Contain "Confirm"
@@ -160,6 +181,10 @@ Describe "Public API (backwards compatibility guard)" {
         @{ Function = "Get-OZOFileToBase64"; Name = "Path" }
         @{ Function = "Set-OZOBase64ToFile"; Name = "Base64" }
         @{ Function = "Test-OZOPath"; Name = "Path" }
+        @{ Function = "Get-OZOAclWriter"; Name = "LiteralPath" }
+        @{ Function = "Get-OZOReparsePoint"; Name = "LiteralPath" }
+        @{ Function = "Test-OZOAdminOnlyAcl"; Name = "AclObject" }
+        @{ Function = "Test-OZOZoneIdentifier"; Name = "LiteralPath" }
     ) {
         @((Get-Command -Name $Function).Parameters[$Name].Attributes | Where-Object { $_ -is [System.Management.Automation.ParameterAttribute] -and $_.ValueFromPipeline }).Count | Should -BeGreaterThan 0
     }
@@ -177,8 +202,14 @@ Describe "Help links" {
         @{ Function = "Get-OZOFileToBase64" }
         @{ Function = "Set-OZOBase64ToFile" }
         @{ Function = "Test-OZOPath" }
+        @{ Function = "Get-OZOAclWriter" }
+        @{ Function = "Get-OZOReparsePoint" }
+        @{ Function = "New-OZOAdminOnlyDirectorySecurity" }
+        @{ Function = "New-OZODirectoryWithSecurity" }
+        @{ Function = "Test-OZOAdminOnlyAcl" }
+        @{ Function = "Test-OZOZoneIdentifier" }
     ) {
-        $Uris = @((Get-Help -Name $Function -Full).relatedLinks.navigationLink | Where-Object { $null -ne $_ } | ForEach-Object { $_.uri } | Where-Object { [String]::IsNullOrEmpty($_) -eq $false })
+        $Uris =@((Get-Help -Name $Function -Full).relatedLinks.navigationLink | Where-Object { $null -ne $_ } | ForEach-Object { $_.uri } | Where-Object { [String]::IsNullOrEmpty($_) -eq $false })
         $Uris.Count | Should -Be 1
         $Uris[0] | Should -BeExactly ("https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/" + $Function + ".md")
         Test-Path -LiteralPath (Join-Path -Path $script:RepoRoot -ChildPath ("Documentation\" + $Function + ".md")) -PathType Leaf | Should -BeTrue
@@ -253,7 +284,7 @@ Describe "Test safety layer" {
         { & (Get-Module -Name OZOFiles) { Param ($P) Set-Acl -Path $P -AclObject (Get-Acl -LiteralPath $env:TEMP) -ErrorAction Stop } $Outside } | Should -Throw "*Test safety*"
         Test-Path -LiteralPath $Outside | Should -BeFalse
     }
-    It "guards every private .NET-write wrapper the module defines, and the module defines both" {
+    It "guards every private .NET-write wrapper the module defines, and the module defines all of them" {
         $Defined = @(& (Get-Module -Name OZOFiles) { Get-Command -Module OZOFiles -CommandType Function } | ForEach-Object { $_.Name })
         ForEach ($Wrapper in $OZOTestGuardedWrappers) {
             $Defined | Should -Contain $Wrapper
@@ -262,6 +293,7 @@ Describe "Test safety layer" {
         $Outside = Join-Path -Path $env:TEMP -ChildPath ("OZOFilesTestSafetyNeverCreated" + [Guid]::NewGuid().ToString("N") + "\missing\x.bin")
         { & (Get-Module -Name OZOFiles) { Param ($P) Write-OZOFilesByteArray -Path $P -Bytes ([Byte[]]@(1)) } $Outside } | Should -Throw "*Test safety*"
         { & (Get-Module -Name OZOFiles) { Param ($P) New-OZOFilesProbeFile -LiteralPath $P } $Outside } | Should -Throw "*Test safety*"
+        { & (Get-Module -Name OZOFiles) { Param ($P) New-OZOFilesDirectoryWithAcl -LiteralPath $P -Security ([System.Security.AccessControl.DirectorySecurity]::new()) } $Outside } | Should -Throw "*Test safety*"
         Test-Path -LiteralPath $Outside | Should -BeFalse
     }
     It "calls no command that is neither guarded, nor known to be read-only, nor defined in the module" {
@@ -281,17 +313,20 @@ Describe "Test safety layer" {
     It "has exactly the known static .NET file-system calls that can write or open files, each in its expected function" {
         # Writes must go through the guarded wrappers; the Open calls are visible here so that a new one gets reviewed
         $Ast = [System.Management.Automation.Language.Parser]::ParseFile($OZOTestPsm1Path, [ref]$null, [ref]$null)
-        $Calls = @($Ast.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $Node.Static -and $Node.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and $Node.Expression.TypeName.FullName -match '^(System\.)?IO\.(File|Directory|FileInfo|DirectoryInfo|FileStream|StreamWriter|BinaryWriter)$' -and $Node.Member.Value -match '^(Write|Create|Delete|Move|Copy|Replace|Append|Set|Open|Encrypt|Decrypt|new$)' }, $true) | ForEach-Object {
+        $Calls = @($Ast.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $Node.Static -and $Node.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and $Node.Expression.TypeName.FullName -match '^(System\.)?IO\.(File|Directory|FileInfo|DirectoryInfo|FileStream|StreamWriter|BinaryWriter|FileSystemAclExtensions)$' -and $Node.Member.Value -match '^(Write|Create|Delete|Move|Copy|Replace|Append|Set|Open|Encrypt|Decrypt|new$)' }, $true) | ForEach-Object {
             $Owner = $_.Parent
             While ($null -ne $Owner -and $Owner -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $Owner = $Owner.Parent }
             ($_.Expression.TypeName.FullName -replace '^System\.', '') + "::" + $_.Member.Value + " in " + $(If ($null -eq $Owner) { "(class)" } Else { $Owner.Name })
         } | Sort-Object)
-        $Calls | Should -Be @(
+        $Calls | Should -Be (@(
+            "IO.Directory::CreateDirectory in New-OZOFilesDirectoryWithAcl",
+            "IO.DirectoryInfo::new in New-OZOFilesDirectoryWithAcl",
             "IO.File::Open in Get-OZOFileIsLocked",
             "IO.File::Open in Test-OZOFilesReadable",
             "IO.File::WriteAllBytes in Write-OZOFilesByteArray",
-            "IO.FileStream::new in New-OZOFilesProbeFile"
-        )
+            "IO.FileStream::new in New-OZOFilesProbeFile",
+            "IO.FileSystemAclExtensions::Create in New-OZOFilesDirectoryWithAcl"
+        ) | Sort-Object)
         # No stream or writer objects are made with New-Object either
         @($Ast.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.CommandAst] -and $Node.GetCommandName() -eq "New-Object" }, $true)).Count | Should -Be 0
     }

@@ -31,6 +31,10 @@ and `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-Unit
 
 None.
 
+## Development cycle 1.3.0 (open on `development`, 2026-12-15)
+
+Part of the Orchestrator function consolidation (`~/Git/Orchestrator/claude/plans/orchestrator-function-consolidation-plan-1.md`). Six new functions: `Test-OZOZoneIdentifier`, `New-OZOAdminOnlyDirectorySecurity`, `New-OZODirectoryWithSecurity`, `Test-OZOAdminOnlyAcl`, `Get-OZOAclWriter`, `Get-OZOReparsePoint`; `Set-OZOBase64ToFile` now refuses `//?/` and `//./` device paths. Pshelly wrote them; PaulBlart reviewed (0 critical/high; 2 medium and 4 low fixed; [plans/security-review-consolidation.md](plans/security-review-consolidation.md)); Commela wrote the docs; Contesta: Green and sound, 315 passed in pwsh 7.6.11 and 5.1; Pshelly then added the T11 access-denied test (317 passed in both). Caller notes for Phase 2: [plans/consolidation-notes.md](plans/consolidation-notes.md). Waits for the publication party (the human publishes); before it, Contesta re-runs the suite.
+
 ## Next steps
 
 1. **Test follow-ups (Pshelly), not blocking** (Contesta's final audit; her
