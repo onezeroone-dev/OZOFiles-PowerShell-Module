@@ -628,6 +628,43 @@ Function Test-OZOFilesCreatedDirectory {
     return (@("S-1-5-32-544","S-1-5-18",[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value) -contains $actualOwner.Value)
 }
 
+# Get-OZOFilesOwnerSid function
+Function Get-OZOFilesOwnerSid {
+    <#
+        .SYNOPSIS
+        Gets the owner of a file or folder as a security identifier (SID).
+        .DESCRIPTION
+        The Get-OZOFilesOwnerSid function reads the access control list of the entry at LiteralPath and returns its owner as a SID string, such as S-1-5-32-544, so that no translation to an account name can fail. If the access control list can't be read, including when the entry doesn't exist, it raises the error as a terminating error for the calling statement; if it names no owner, it raises an InvalidOperationException. New-OZODirectoryWithSecurity uses it; it is a function so that the unit tests can replace it. The function isn't exported.
+        .PARAMETER LiteralPath
+        Specifies the full file-system path of the file or folder.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.String. This function returns the owner's SID.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([String])]
+    Param(
+        [Parameter(Mandatory=$true)][String]$LiteralPath
+    )
+    # Try to read the owner as a SID
+    Try {
+        $ownerSid = (Get-Acl -LiteralPath $LiteralPath -ErrorAction Stop).GetOwner([System.Security.Principal.SecurityIdentifier])
+        # Determine if the access control list names no owner
+        If ($null -eq $ownerSid) {
+            # No owner; raise an error
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new("'" + $LiteralPath + "' has no owner in its access control list."),"OZOFilesNoOwner",[System.Management.Automation.ErrorCategory]::InvalidData,$LiteralPath))
+        }
+        # Owner found; return its SID
+        return $ownerSid.Value
+    } Catch {
+        # Failure; raise the original error in the caller's statement
+        $PSCmdlet.ThrowTerminatingError((Get-OZOFilesUnwrappedError -ErrorRecord $_ -TargetObject $LiteralPath))
+    }
+}
+
 # FUNCTIONS
 
 # Get-OZOAclWriter function
@@ -1115,7 +1152,7 @@ Function New-OZODirectoryWithSecurity {
         .SYNOPSIS
         Creates a new folder with an access control list applied as it is created.
         .DESCRIPTION
-        The New-OZODirectoryWithSecurity function creates a folder that must not exist yet, with Security applied by Windows as the folder is created, so that the folder is never open to other accounts, even for a moment. The parent folder must exist; if it doesn't, the function raises a DirectoryNotFoundException and changes nothing, unless you use CreateParents. If anything (a file, folder or link, even one whose target is gone) already exists at the path, the function raises an IOException and changes nothing, because Windows would return an existing folder without applying Security. If the nearest existing parent folder, or any folder above it, is a junction, symbolic link or other reparse point, the function raises an UnauthorizedAccessException and changes nothing. After creating the folder, the function reads its access control list back and checks that it has exactly the explicit entries of Security, is protected from inheritance when Security is, and has the owner that Security names; when Security names no owner, the owner must be Administrators, SYSTEM or the account running the function. If not, another account created or changed the folder in the moment between the check and the creation, and the function raises an UnauthorizedAccessException. It then checks the folder and all its parents for reparse points again, and raises an UnauthorizedAccessException if one appeared. The function returns the new folder. The function runs only on Windows.
+        The New-OZODirectoryWithSecurity function creates a folder that must not exist yet, with Security applied by Windows as the folder is created, so that the folder is never open to other accounts, even for a moment. The parent folder must exist; if it doesn't, the function raises a DirectoryNotFoundException and changes nothing, unless you use CreateParents. If anything (a file, folder or link, even one whose target is gone) already exists at the path, the function raises an IOException and changes nothing, because Windows would return an existing folder without applying Security. If the nearest existing parent folder, or any folder above it, is a junction, symbolic link or other reparse point, the function raises an UnauthorizedAccessException and changes nothing. If the nearest existing parent folder is owned by an account other than Administrators (S-1-5-32-544), SYSTEM (S-1-5-18), TrustedInstaller (which owns C:\, C:\Windows and C:\Program Files) or the account running the function, or its owner can't be read, the function writes a warning naming the folder, its owner and what to do, and still creates the folder. After creating the folder, the function reads its access control list back and checks that it has exactly the explicit entries of Security, is protected from inheritance when Security is, and has the owner that Security names; when Security names no owner, the owner must be Administrators, SYSTEM or the account running the function. If not, another account created or changed the folder in the moment between the check and the creation, and the function raises an UnauthorizedAccessException. It then checks the folder and all its parents for reparse points again, and raises an UnauthorizedAccessException if one appeared. The function returns the new folder. The function runs only on Windows.
         .PARAMETER LiteralPath
         Specifies the path of the folder to create. A relative path is resolved against the current PowerShell location, and characters such as [ and ] are taken literally.
         .PARAMETER Security
@@ -1139,7 +1176,7 @@ Function New-OZODirectoryWithSecurity {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/New-OZODirectoryWithSecurity.md
         .NOTES
-        The checks can't make an existing parent folder safe: if an account other than Administrators and SYSTEM owns it or can delete what is in it (see Get-OZOAclWriter), that account can later move the new folder away and put its own in its place, so create folders only under parents that other accounts can't change. When Security names Administrators as the owner, as the list from New-OZOAdminOnlyDirectorySecurity does, the session must be elevated; otherwise the folder isn't created and the function raises the error.
+        The checks can't make an existing parent folder safe: if an account other than Administrators and SYSTEM owns it or can delete what is in it (see Get-OZOAclWriter), that account can later move the new folder away and put its own in its place, so create folders only under parents that other accounts can't change. The function warns only about the owner of the nearest existing parent, not about the permissions of that folder or the owners of the folders above it. The account running the function is accepted as the owner because a folder that it owns is already under its control; when it runs elevated, programs that the same account runs without elevation can still change such a folder. With -WarningAction Stop, the warning stops the function before anything is created; with WhatIf, the owner isn't read and no warning is written. When Security names Administrators as the owner, as the list from New-OZOAdminOnlyDirectorySecurity does, the session must be elevated; otherwise the folder isn't created and the function raises the error.
     #>
 
     # Parameters
@@ -1190,6 +1227,27 @@ Function New-OZODirectoryWithSecurity {
             If ([String]::IsNullOrEmpty($linkPath) -eq $false) {
                 # Parent is a link; raise an error and change nothing
                 $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.UnauthorizedAccessException]::new("'" + $linkPath + "' is a junction, symbolic link or other reparse point, so '" + $fullPath + "' isn't created under it."),"OZOFilesParentIsLink",[System.Management.Automation.ErrorCategory]::SecurityError,$fullPath))
+            }
+            # Try to read the owner of the nearest existing parent; an owner can always change its permissions, so another owner could later move the new folder away and put its own in its place
+            [String] $parentOwner = ""
+            Try {
+                $parentOwner = (Get-OZOFilesOwnerSid -LiteralPath $parentPath -ErrorAction Stop)
+                # Success
+            } Catch {
+                # Failure; the owner can't be read, so warn that it isn't known whether the parent is safe; the folder is still created
+                Write-Warning -Message ("The owner of '" + $parentPath + "' can't be read (" + $_.Exception.Message + "), so it isn't known whether another account could later move '" + $fullPath + "' away and put its own folder in its place. Check that Administrators, SYSTEM or TrustedInstaller owns '" + $parentPath + "', or make Administrators the owner.")
+            }
+            # Determine if the owner was read and is none of Administrators, SYSTEM, TrustedInstaller (which owns C:\, Windows and Program Files) and the account running the function
+            If ([String]::IsNullOrEmpty($parentOwner) -eq $false -and @("S-1-5-32-544","S-1-5-18","S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464",[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value) -notcontains $parentOwner) {
+                # Another account owns the parent; get its name for the warning, or only its SID if it can't be translated
+                [String] $ownerName = (Get-OZOFilesAccountName -Sid $parentOwner)
+                # Determine if the SID translated to a name
+                If ($ownerName -ne $parentOwner) {
+                    # Name found; show the name and the SID
+                    $ownerName = ($ownerName + " (" + $parentOwner + ")")
+                }
+                # Warn, naming the parent, its owner and what to do; the folder is still created
+                Write-Warning -Message ("'" + $parentPath + "' is owned by " + $ownerName + ", not by Administrators, SYSTEM, TrustedInstaller or the account running this command, so that account could later move '" + $fullPath + "' away and put its own folder in its place. Create the folder under a parent that only administrators control, or make Administrators the owner of '" + $parentPath + "'.")
             }
             # Order the missing parents farthest first, then add the folder itself
             $createPaths.Reverse()

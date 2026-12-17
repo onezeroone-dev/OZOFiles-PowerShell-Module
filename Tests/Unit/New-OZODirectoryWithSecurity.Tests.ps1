@@ -246,6 +246,112 @@ Describe "New-OZODirectoryWithSecurity" {
     }
 }
 
+Describe "New-OZODirectoryWithSecurity: owner of the nearest existing parent folder (PaulBlart, Prerequisites review e2170d0)" {
+    BeforeEach {
+        . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
+        $script:Folder = New-OZOTestFolder
+        $script:Target = Join-Path -Path $script:Folder.FullName -ChildPath "new"
+    }
+    It "writes a warning naming the parent, its owner and what to do, and still creates the folder, when <Name> owns the parent" -ForEach @(
+        @{ Name = "Users"; Owner = "S-1-5-32-545" }
+        @{ Name = "Authenticated Users"; Owner = "S-1-5-11" }
+        @{ Name = "an account that can't be translated"; Owner = "S-1-5-21-1-2-3-4242" }
+    ) {
+        $script:Owner = $Owner
+        Mock -ModuleName OZOFiles -CommandName Get-OZOFilesOwnerSid -MockWith { $script:Owner }
+        $Result = New-OZODirectoryWithSecurity -LiteralPath $script:Target -Security (New-TestSecurity) -WarningVariable Warnings -WarningAction SilentlyContinue
+        $Result.FullName | Should -Be $script:Target
+        @($Warnings).Count | Should -Be 1
+        $Text = [String]$Warnings[0]
+        $Text | Should -BeLike ("*'" + $script:Folder.FullName + "'*")
+        $Text | Should -BeLike ("*" + $Owner + "*")
+        $Text | Should -BeLike ("*'" + $script:Target + "'*")
+        $Text | Should -BeLike "*make Administrators the owner*"
+        Should -Invoke -ModuleName OZOFiles -CommandName Get-OZOFilesOwnerSid -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $script:Folder.FullName }
+    }
+    It "names the owner's account as well as its SID when the SID translates" {
+        Mock -ModuleName OZOFiles -CommandName Get-OZOFilesOwnerSid -MockWith { "S-1-5-32-545" }
+        $Name = [System.Security.Principal.SecurityIdentifier]::new("S-1-5-32-545").Translate([System.Security.Principal.NTAccount]).Value
+        $null = New-OZODirectoryWithSecurity -LiteralPath $script:Target -Security (New-TestSecurity) -WarningVariable Warnings -WarningAction SilentlyContinue
+        [String]$Warnings[0] | Should -BeLike ("*" + $Name + " (S-1-5-32-545)*")
+    }
+    It "writes no warning when <Name> owns the parent" -ForEach @(
+        @{ Name = "Administrators"; Owner = "S-1-5-32-544" }
+        @{ Name = "SYSTEM"; Owner = "S-1-5-18" }
+        @{ Name = "TrustedInstaller (owner of C:\ and Program Files)"; Owner = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464" }
+        @{ Name = "the account running it"; Owner = "Me" }
+    ) {
+        $script:Owner = $(If ($Owner -eq "Me") { $script:MySid } Else { $Owner })
+        Mock -ModuleName OZOFiles -CommandName Get-OZOFilesOwnerSid -MockWith { $script:Owner }
+        $null = New-OZODirectoryWithSecurity -LiteralPath $script:Target -Security (New-TestSecurity) -WarningVariable Warnings -WarningAction SilentlyContinue
+        @($Warnings).Count | Should -Be 0
+        Should -Invoke -ModuleName OZOFiles -CommandName Get-OZOFilesOwnerSid -Times 1 -Exactly
+    }
+    It "reads the real owner of a parent the test account created, and writes no warning" {
+        $null = New-OZODirectoryWithSecurity -LiteralPath $script:Target -Security (New-TestSecurity) -WarningVariable Warnings -WarningAction SilentlyContinue
+        @($Warnings).Count | Should -Be 0
+        Test-Path -LiteralPath $script:Target -PathType Container | Should -BeTrue
+    }
+    It "with CreateParents, checks the owner of the nearest parent that exists, once" {
+        Mock -ModuleName OZOFiles -CommandName Get-OZOFilesOwnerSid -MockWith { "S-1-5-32-545" }
+        $Deep = Join-Path -Path $script:Target -ChildPath "child"
+        $null = New-OZODirectoryWithSecurity -LiteralPath $Deep -Security (New-TestSecurity) -CreateParents -WarningVariable Warnings -WarningAction SilentlyContinue
+        Should -Invoke -ModuleName OZOFiles -CommandName Get-OZOFilesOwnerSid -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $script:Folder.FullName }
+        @($Warnings).Count | Should -Be 1
+        [String]$Warnings[0] | Should -BeLike ("*'" + $Deep + "'*")
+        Test-Path -LiteralPath $Deep -PathType Container | Should -BeTrue
+    }
+    It "writes a warning saying the owner can't be checked, and still creates the folder, when the owner can't be read" {
+        Mock -ModuleName OZOFiles -CommandName Get-OZOFilesOwnerSid -MockWith { throw [System.UnauthorizedAccessException]::new("Attempted to perform an unauthorized operation.") }
+        $Result = New-OZODirectoryWithSecurity -LiteralPath $script:Target -Security (New-TestSecurity) -WarningVariable Warnings -WarningAction SilentlyContinue
+        $Result.FullName | Should -Be $script:Target
+        @($Warnings).Count | Should -Be 1
+        [String]$Warnings[0] | Should -BeLike ("*owner of '" + $script:Folder.FullName + "' can't be read*unauthorized operation*")
+    }
+    It "checks the owner after refusing a parent that is a junction, so a link gets the error and no warning" {
+        Mock -ModuleName OZOFiles -CommandName Find-OZOFilesPathReparsePoint -MockWith { $LiteralPath }
+        Mock -ModuleName OZOFiles -CommandName Get-OZOFilesOwnerSid -MockWith { "S-1-5-32-545" }
+        { New-OZODirectoryWithSecurity -LiteralPath $script:Target -Security (New-TestSecurity) -WarningAction Stop } | Should -Throw -ExceptionType ([System.UnauthorizedAccessException]) -ExpectedMessage "*is a junction*"
+        Should -Invoke -ModuleName OZOFiles -CommandName Get-OZOFilesOwnerSid -Times 0 -Exactly
+    }
+    It "stops before creating anything, with the owner warning and not the can't-be-read one, when the caller uses -WarningAction Stop" {
+        Mock -ModuleName OZOFiles -CommandName Get-OZOFilesOwnerSid -MockWith { "S-1-5-32-545" }
+        { New-OZODirectoryWithSecurity -LiteralPath $script:Target -Security (New-TestSecurity) -WarningAction Stop } | Should -Throw -ExpectedMessage ("*'" + $script:Folder.FullName + "' is owned by*")
+        Test-Path -LiteralPath $script:Target | Should -BeFalse
+        Should -Invoke -ModuleName OZOFiles -CommandName New-OZOFilesDirectoryWithAcl -Times 0 -Exactly
+    }
+    It "uses the SID that Windows gives NT SERVICE\TrustedInstaller" {
+        [System.Security.Principal.NTAccount]::new("NT SERVICE", "TrustedInstaller").Translate([System.Security.Principal.SecurityIdentifier]).Value | Should -Be "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+        (Get-Content -LiteralPath $OZOTestPsm1Path -Raw) | Should -BeLike "*S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464*"
+    }
+    It "neither reads the owner nor warns with -WhatIf" {
+        Mock -ModuleName OZOFiles -CommandName Get-OZOFilesOwnerSid -MockWith { "S-1-5-32-545" }
+        $null = New-OZODirectoryWithSecurity -LiteralPath $script:Target -Security (New-TestSecurity) -WhatIf -WarningVariable Warnings -WarningAction SilentlyContinue
+        @($Warnings).Count | Should -Be 0
+        Should -Invoke -ModuleName OZOFiles -CommandName Get-OZOFilesOwnerSid -Times 0 -Exactly
+    }
+}
+
+Describe "Get-OZOFilesOwnerSid (private; the owner read New-OZODirectoryWithSecurity warns from)" {
+    BeforeEach {
+        $script:Folder = New-OZOTestFolder
+    }
+    It "returns the owner of a folder as a SID string" {
+        Invoke-OZOInModule -ScriptBlock { Param ($P) Get-OZOFilesOwnerSid -LiteralPath $P -ErrorAction Stop } -ArgumentList $script:Folder.FullName | Should -Be ((Get-Acl -LiteralPath $script:Folder.FullName).GetOwner([System.Security.Principal.SecurityIdentifier]).Value)
+    }
+    It "takes brackets literally" {
+        $Bracketed = New-Item -ItemType Directory -Path (Join-Path -Path $script:Folder.FullName -ChildPath "Lab [1]")
+        Invoke-OZOInModule -ScriptBlock { Param ($P) Get-OZOFilesOwnerSid -LiteralPath $P -ErrorAction Stop } -ArgumentList $Bracketed.FullName | Should -Be $script:MySid
+    }
+    It "raises the error as a terminating error when the folder doesn't exist" {
+        { Invoke-OZOInModule -ScriptBlock { Param ($P) Get-OZOFilesOwnerSid -LiteralPath $P -ErrorAction Stop } -ArgumentList (Join-Path -Path $script:Folder.FullName -ChildPath "missing") } | Should -Throw -ExceptionType ([System.Management.Automation.ItemNotFoundException])
+    }
+    It "raises an InvalidOperationException when the security descriptor names no owner" {
+        Mock -ModuleName OZOFiles -CommandName Get-Acl -MockWith { [System.Security.AccessControl.DirectorySecurity]::new() }
+        { Invoke-OZOInModule -ScriptBlock { Param ($P) Get-OZOFilesOwnerSid -LiteralPath $P -ErrorAction Stop } -ArgumentList $script:Folder.FullName } | Should -Throw -ExceptionType ([System.InvalidOperationException]) -ExpectedMessage "*no owner*"
+    }
+}
+
 Describe "Test-OZOFilesEntry (private; the existence check New-OZODirectoryWithSecurity relies on)" {
     BeforeEach {
         $script:Folder = New-OZOTestFolder

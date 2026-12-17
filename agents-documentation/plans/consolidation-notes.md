@@ -197,3 +197,26 @@ Junctions are made with `mklink /J` and removed non-recursively in
 `AfterEach`. Mutants killed by Pshelly: rule comparison removed, owner not
 compared, existence check skipped, recursion swallowing errors, ancestors
 not walked, `-ExcludeInheritOnly` ignored.
+
+## Phase 4 addition: parent-owner warning (2026-12-17, D9)
+
+`New-OZODirectoryWithSecurity` now writes a **warning** (and still creates
+the folder) when the nearest existing parent is owned by anyone other than
+Administrators, SYSTEM, TrustedInstaller or the running account, or its
+owner can't be read. Drop-in notes for callers:
+
+- **No change for the default locations:** `C:\` (TrustedInstaller),
+  `C:\ozo-lab` and other folders created elevated in `C:\`
+  (Administrators), `C:\ProgramData` (SYSTEM), `%TEMP%` and the profile
+  (the running user) give no warning.
+- **Warnings go to the warning stream only,** not to OZOLogger. A script
+  that wants it in its event log must capture it
+  (`-WarningVariable`) and log it itself; none does today.
+- **`-WarningAction Stop`** (or `$WarningPreference = "Stop"`) turns it
+  into a terminating error before anything is created, so a caller that
+  sets that globally now refuses foreign-owned parents.
+- **Unit tests** that mock `Get-Acl` in the OZOFiles module scope feed the
+  same object to the owner read: a mocked ACL owned by another account
+  gives a warning (harmless unless the test asserts no warnings or runs
+  with `-WarningAction Stop`). Mock `Get-OZOFilesOwnerSid` (private) to
+  control it.

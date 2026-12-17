@@ -2,6 +2,13 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-17 (1.3.0, Phase 4: parent-owner warning)
+
+- Agents: Pshelly
+- The human decided to warn on PaulBlart's out-of-scope Low (Prerequisites review `e2170d0`). `New-OZODirectoryWithSecurity` now warns, and still creates the folder, when the nearest existing parent's owner isn't Administrators, SYSTEM, TrustedInstaller or the running account, or can't be read (D9). Private seam `Get-OZOFilesOwnerSid`; `Write-Warning` added to the test suite's read-only command list.
+- 19 new tests (15 failed first on the old code; 2 are pins, the real-owner read and the TrustedInstaller SID check). Suite: 336 passed, 0 failed, 0 skipped, in pwsh 7.6.11 and 5.1.26100 (runner exit 0); PSScriptAnalyzer clean.
+- Callers' suites green without changes: Create-VMs 381, Customize-ISOs 403, Implement-Prerequisites 492 (also `-NonInteractive`), Installer-Customizer 122 (5.1 and 7 each), Support-Doctor 198 (5.1). None of them produced the warning.
+
 ## 2026-12-15 (1.3.0 development, function consolidation)
 
 - Agents: consultant, Pshelly, PaulBlart, Commela, Contesta
