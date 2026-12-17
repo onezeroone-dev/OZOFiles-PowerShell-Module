@@ -2,6 +2,13 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-17 (Pshelly: hollow D9 test fixed; F5 killed)
+
+- Agents: Pshelly. Test only; `OZOFiles/OZOFiles.psm1` not changed.
+- `Tests/Unit/New-OZODirectoryWithSecurity.Tests.ps1:317` now captures the error (`Should -Throw -PassThru`) and asserts the message names the owner and is `-Not -BeLike "*can't be read*"`.
+- **F5 killed:** in a copy outside the repo with the owner `If` moved inside the inner `Try`, a fresh pwsh 7 run of that test fails at the new `-Not -BeLike` line (message "The owner of '...' can't be read (... is owned by ...)").
+- Suite on the real code: 336 passed, 0 failed, 0 skipped in pwsh 7.6.11 and 5.1.26100 (Pester 6.2.0); PSScriptAnalyzer 0 findings.
+
 ## 2026-12-17 (Contesta: pre-publication re-run of 1.3.0 at `ac4b583`; green, one hollow claim)
 
 - Agents: Contesta. Code and tests not edited.

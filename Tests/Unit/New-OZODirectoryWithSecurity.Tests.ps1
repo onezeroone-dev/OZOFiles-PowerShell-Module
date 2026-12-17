@@ -316,7 +316,10 @@ Describe "New-OZODirectoryWithSecurity: owner of the nearest existing parent fol
     }
     It "stops before creating anything, with the owner warning and not the can't-be-read one, when the caller uses -WarningAction Stop" {
         Mock -ModuleName OZOFiles -CommandName Get-OZOFilesOwnerSid -MockWith { "S-1-5-32-545" }
-        { New-OZODirectoryWithSecurity -LiteralPath $script:Target -Security (New-TestSecurity) -WarningAction Stop } | Should -Throw -ExpectedMessage ("*'" + $script:Folder.FullName + "' is owned by*")
+        $Thrown = { New-OZODirectoryWithSecurity -LiteralPath $script:Target -Security (New-TestSecurity) -WarningAction Stop } | Should -Throw -PassThru
+        # The can't-be-read message quotes the warning it caught, so check both that the owner is named and that the message isn't that one
+        $Thrown.Exception.Message | Should -BeLike ("*'" + $script:Folder.FullName + "' is owned by*")
+        $Thrown.Exception.Message | Should -Not -BeLike "*can't be read*"
         Test-Path -LiteralPath $script:Target | Should -BeFalse
         Should -Invoke -ModuleName OZOFiles -CommandName New-OZOFilesDirectoryWithAcl -Times 0 -Exactly
     }
