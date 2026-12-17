@@ -110,7 +110,7 @@ $null = New-OZODirectoryWithSecurity -LiteralPath "C:\Builds\Staging\Logs" -Secu
 
 This command, run elevated, creates Staging if it is missing and then Logs inside it, each so that only Administrators and SYSTEM can use it. Without `CreateParents`, it would raise a `System.IO.DirectoryNotFoundException` if Staging were missing.
 
-### Example 6: A parent folder that another account owns
+### Example 6: Create a folder under a parent that another account owns
 
 ```powershell
 $null = New-OZODirectoryWithSecurity -LiteralPath "C:\Shared\Staging" -Security (New-OZOAdminOnlyDirectorySecurity)
@@ -120,7 +120,7 @@ $null = New-OZODirectoryWithSecurity -LiteralPath "C:\Shared\Staging" -Security 
 WARNING: 'C:\Shared' is owned by CONTOSO\jdoe (S-1-5-21-1004336348-1177238915-682003330-1104), not by Administrators, SYSTEM, TrustedInstaller or the account running this command, so that account could later move 'C:\Shared\Staging' away and put its own folder in its place. Create the folder under a parent that only administrators control, or make Administrators the owner of 'C:\Shared'.
 ```
 
-This command, run elevated, creates Staging under a folder that another user created, and warns about it. To stop instead of creating the folder, add `-WarningAction Stop`.
+This command, run elevated, creates Staging under `C:\Shared`, which another account owns, and warns about it. To stop before anything is created instead, add `-WarningAction Stop`.
 
 ## Parameters
 
@@ -271,7 +271,7 @@ This function returns the new folder. It returns no output with `WhatIf`, or whe
 
 - The checks can't make an existing parent folder safe. If an account other than Administrators and SYSTEM owns the parent or can delete what is in it (see [Get-OZOAclWriter](Get-OZOAclWriter.md)), that account can later move the new folder away and put its own in its place. Create folders only under parents that other accounts can't change.
 - The owner warning covers only the nearest existing parent folder's owner: not that folder's permissions, and not the owners of the folders above it. The account running the function is accepted as the owner, because a folder it owns is already under its control. When the function runs elevated, programs that the same account runs without elevation can still change such a folder.
-- With `-WarningAction Stop`, the owner warning stops the function before anything is created. With `WhatIf`, the owner isn't read and no warning is written.
+- With `-WarningAction Stop`, the owner warning stops the function before anything is created. Pass it on the call itself: `$WarningPreference` set in a script doesn't reach a module's functions. With `WhatIf`, the owner isn't read and no warning is written.
 - When `Security` names Administrators as the owner, as the list from `New-OZOAdminOnlyDirectorySecurity` does, the session must be elevated. Otherwise the folder isn't created and the function raises the error.
 - When `Security` names no owner, the check after creation accepts Administrators, SYSTEM or the account running the function as the owner, so it can't tell a folder that the same account made first with exactly the same protected entries. Name an owner when that matters.
 - If the check after creation fails, the folder is left in place for you to inspect.

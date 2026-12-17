@@ -1176,7 +1176,7 @@ Function New-OZODirectoryWithSecurity {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/New-OZODirectoryWithSecurity.md
         .NOTES
-        The checks can't make an existing parent folder safe: if an account other than Administrators and SYSTEM owns it or can delete what is in it (see Get-OZOAclWriter), that account can later move the new folder away and put its own in its place, so create folders only under parents that other accounts can't change. The function warns only about the owner of the nearest existing parent, not about the permissions of that folder or the owners of the folders above it. The account running the function is accepted as the owner because a folder that it owns is already under its control; when it runs elevated, programs that the same account runs without elevation can still change such a folder. With -WarningAction Stop, the warning stops the function before anything is created; with WhatIf, the owner isn't read and no warning is written. When Security names Administrators as the owner, as the list from New-OZOAdminOnlyDirectorySecurity does, the session must be elevated; otherwise the folder isn't created and the function raises the error.
+        The checks can't make an existing parent folder safe: if an account other than Administrators and SYSTEM owns it or can delete what is in it (see Get-OZOAclWriter), that account can later move the new folder away and put its own in its place, so create folders only under parents that other accounts can't change. The function warns only about the owner of the nearest existing parent, not about the permissions of that folder or the owners of the folders above it. The account running the function is accepted as the owner because a folder that it owns is already under its control; when it runs elevated, programs that the same account runs without elevation can still change such a folder. With -WarningAction Stop, the warning stops the function before anything is created; pass it on the call itself, because $WarningPreference set in a script doesn't reach a module's functions. With WhatIf, the owner isn't read and no warning is written. When Security names Administrators as the owner, as the list from New-OZOAdminOnlyDirectorySecurity does, the session must be elevated; otherwise the folder isn't created and the function raises the error.
     #>
 
     # Parameters
@@ -1228,8 +1228,9 @@ Function New-OZODirectoryWithSecurity {
                 # Parent is a link; raise an error and change nothing
                 $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.UnauthorizedAccessException]::new("'" + $linkPath + "' is a junction, symbolic link or other reparse point, so '" + $fullPath + "' isn't created under it."),"OZOFilesParentIsLink",[System.Management.Automation.ErrorCategory]::SecurityError,$fullPath))
             }
-            # Try to read the owner of the nearest existing parent; an owner can always change its permissions, so another owner could later move the new folder away and put its own in its place
+            # Set an empty parent owner until it is read
             [String] $parentOwner = ""
+            # Try to read the owner of the nearest existing parent; an owner can always change its permissions, so another owner could later move the new folder away and put its own in its place
             Try {
                 $parentOwner = (Get-OZOFilesOwnerSid -LiteralPath $parentPath -ErrorAction Stop)
                 # Success

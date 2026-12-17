@@ -43,6 +43,7 @@ list, so keep it accurate and don't remove past contributors.
 - PaulBlart: security review (1.2.0)
 - Lawra: licensing, notices and privacy review (1.2.0)
 - 2026-12-15 (1.3.0): Pshelly wrote the six new functions, fixes and tests; PaulBlart reviewed them; Commela wrote help and pages; Contesta audited
+- 2026-12-17 (1.3.0): Pshelly added the parent-owner warning (D9); PaulBlart reviewed it; Commela reviewed its help, page and CHANGELOG row, and updated the README credits
 
 ## Project handoff rules
 
