@@ -2,6 +2,14 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-17 (Contesta: pre-publication re-run of 1.3.0 at `ac4b583`; green, one hollow claim)
+
+- Agents: Contesta. Code and tests not edited.
+- Official run, unelevated, the documented commands from the repo root: **336 passed on Windows PowerShell 5.1.26100.10248 and PowerShell 7.6.11** (Pester 6.2.0, Windows 11 10.0.26300), exit 0, none skipped. Includes T11's access-denied test and D9's 19 tests.
+- D9 mutants (`742efdd`; copy outside the repo, fresh pwsh 7 per mutant, `New-OZODirectoryWithSecurity.Tests.ps1`, control 53/53): **F1** TrustedInstaller not exempt, killed; **F2** running account not exempt, killed; **F3** owner check after creation, killed; **F4** owner check before the link check, killed; **F6** no "can't be read" warning, killed; **F7** owner read from the new path instead of the parent, killed; **F5 survived**: the owner `If` moved inside the inner `Try`, so a `-WarningAction Stop` lands in its `Catch` and is reported as "The owner of ... can't be read (... is owned by ...)".
+- **Hollow** (Pshelly): `Tests/Unit/New-OZODirectoryWithSecurity.Tests.ps1:317` claims "with the owner warning and not the can't-be-read one", but `-ExpectedMessage "*'<parent>' is owned by*"` also matches the can't-be-read message, which quotes the caught warning. Capture the error (`Should -Throw -PassThru`) and also assert its message is `-Not -BeLike "*can't be read*"`; F5 should then die. Not a code defect: the shipped code reports correctly.
+- Note: `:323` also checks the psm1's text for the TrustedInstaller SID; harmless, the behavioural row catches F1.
+
 ## 2026-12-17 (1.3.0, Phase 4: parent-owner warning)
 
 - Agents: Pshelly
