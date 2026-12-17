@@ -212,9 +212,12 @@ owner can't be read. Drop-in notes for callers:
 - **Warnings go to the warning stream only,** not to OZOLogger. A script
   that wants it in its event log must capture it
   (`-WarningVariable`) and log it itself; none does today.
-- **`-WarningAction Stop`** (or `$WarningPreference = "Stop"`) turns it
-  into a terminating error before anything is created, so a caller that
-  sets that globally now refuses foreign-owned parents.
+- **`-WarningAction Stop`** on the call turns it into a terminating error
+  before anything is created, so a caller that passes it refuses
+  foreign-owned parents. Pass the parameter: `$WarningPreference = "Stop"`
+  reaches the module only from the global scope (a script's top level when
+  started with `-File`), not from a function or a script run with `&`
+  (consultant, **Verified** 2026-12-17 on 5.1 and 7; PaulBlart's L1).
 - **Unit tests** that mock `Get-Acl` in the OZOFiles module scope feed the
   same object to the owner read: a mocked ACL owned by another account
   gives a warning (harmless unless the test asserts no warnings or runs
