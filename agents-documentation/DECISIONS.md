@@ -124,3 +124,30 @@ wrong or surprising result that a working caller could plausibly rely on.
   probe goes through the guarded wrapper; drop box; `Lab [1]` leaves no
   probe. The new pins (Q5, Q6, F3, F6-F9, M03, junctions, log message,
   registry/device paths, ADS) pass on 0bdcc1f by design.
+
+## D7: Drop-box folders report writable (2026-12-08)
+
+- **Decision:** keep 1.2.0's answer: `Test-OZOPath -Writable` on a folder
+  where files can be created but not deleted returns True and leaves
+  nothing behind (1.1.0 returned False and left its probe file there).
+- **Why:** True is the honest answer to "can files be written here", and
+  the leftover probe file was a real bug. The human confirmed it before the
+  1.2.0 merge-release, agreeing with Pshelly and the consultant.
+- **Revisit if:** a caller relies on drop boxes reporting not writable.
+
+## D8: Consolidated ACL functions fail closed, narrowing is opt-in (2026-12-15)
+
+- **Decision:** `New-OZODirectoryWithSecurity` reads the ACL back, refuses links in any parent and needs `-CreateParents` to create missing ones; `Get-OZOAclWriter` reports every non-trusted writer and a non-admin owner by default, with opt-in `-IdentityFilter`, `-ExcludeInheritOnly` and `-Right` to narrow it; `Set-OZOBase64ToFile` refuses `//?/` and `//./` device paths (a fix to its published guard).
+- **Alternatives:** copy the scripts' versions unchanged.
+- **Why:** .NET silently returns an existing folder without applying the ACL (Pshelly, verified); PaulBlart's review. The human asked for fixes now rather than later.
+- **Revisit if:** a caller needs to create into an existing folder tree it doesn't control.
+
+## D9: Warn about the owner of the nearest existing parent (2026-12-17)
+
+- **Decision:** `New-OZODirectoryWithSecurity` reads the owner of the nearest existing parent folder (after refusing a reparse point, before creating anything) and writes a warning, but still creates the folder, when the owner is none of Administrators (S-1-5-32-544), SYSTEM (S-1-5-18), TrustedInstaller (S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464) and the account running the function, or when the owner can't be read. The warning names the folder, the owner (account and SID) and what to do. Not under `-WhatIf`. Private seam `Get-OZOFilesOwnerSid` for the tests.
+- **Why:** PaulBlart's Low (Prerequisites review `e2170d0`): an owner can always change permissions, so a parent that another local account created (Authenticated Users can create folders in `C:\`) could later be used to swap the new folder. The human decided 2026-12-17: warn, don't refuse.
+- **TrustedInstaller accepted:** it owns `C:\` itself (checked on ZA-XPS-8940), `C:\Windows` and `C:\Program Files`; without it every folder created directly in `C:\` (such as `C:\ozo-lab`) would warn. It is a service SID (derived from the service name, the same on every machine; a test checks it against `NT SERVICE\TrustedInstaller`), and only the Windows servicing stack runs as it.
+- **Running account accepted:** a folder it owns is already under its control, so its owning the parent adds nothing another account could exploit; without it, every folder created in the user's own profile (owned by the user) would warn. Residual, documented in the help: when run elevated, programs the same account runs unelevated can still change such a folder (Microsoft doesn't treat UAC as a security boundary).
+- **Not checked (kept to the light fix):** the parent's permissions (Delete/DeleteChild by others, see `Get-OZOAclWriter`) and the owners of folders above the nearest parent. An individual administrator's account owning the parent warns (only the group is accepted); the warning says what to do.
+- **Owner can't be read:** warn rather than stay silent, since "can't tell" isn't "safe"; but don't refuse, because the decision was warn-only and a non-elevated caller may lack READ_CONTROL on a parent it can create in (for example `C:\Windows\Temp`).
+- **Revisit if:** the human wants refusal, or callers report false warnings in normal locations.

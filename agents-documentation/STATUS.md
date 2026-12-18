@@ -1,8 +1,17 @@
 # Status: resume here
 
-Last handoff: 2026-12-08
+Last handoff: 2026-12-08 (release closed out)
 
-OZOFiles **1.2.0** is ready for release on `development`. Pshelly built a
+**Released: v1.2.0** (2026-12-08, merge `308cd58`,
+https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/releases/tag/v1.2.0).
+On the PowerShell Gallery, fully signed (the human published it with
+OZO-Publish-PowerShell 2.0.0). Verified 2026-12-08 by the consultant: the
+tool's `-VerifyOnly` (Verified) and the independent Verified-Upgrade check
+on a fresh `Save-Module` (OZOFiles 1.2.0, OZO 1.9.1, OZOLogger 1.2.1: every
+`.psd1`/`.psm1` signed by Sectigo `19427FB7...529D`, timestamped; 0
+failures).
+
+OZOFiles **1.2.0** history: Pshelly built a
 Pester suite on `TestDrive:` (guard mocks refuse any write outside it) and
 fixed the verified bugs under the consultant's broken-to-correct rule (D2,
 D5, D6): `Test-OZOPath` wrote its probe file without `-Writable`, folder
@@ -20,14 +29,15 @@ and `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Invoke-Unit
 
 ## Blocker
 
-None. merge-release waits for the human's go-ahead.
+None.
+
+## Development cycle 1.3.0 (open on `development`, 2026-12-15)
+
+Part of the Orchestrator function consolidation (`~/Git/Orchestrator/claude/plans/orchestrator-function-consolidation-plan-1.md`). Six new functions: `Test-OZOZoneIdentifier`, `New-OZOAdminOnlyDirectorySecurity`, `New-OZODirectoryWithSecurity`, `Test-OZOAdminOnlyAcl`, `Get-OZOAclWriter`, `Get-OZOReparsePoint`; `Set-OZOBase64ToFile` now refuses `//?/` and `//./` device paths. Pshelly wrote them; PaulBlart reviewed (0 critical/high; 2 medium and 4 low fixed; [plans/security-review-consolidation.md](plans/security-review-consolidation.md)); Commela wrote the docs; Contesta: Green and sound, 315 passed in pwsh 7.6.11 and 5.1; Pshelly then added the T11 access-denied test (317 passed in both). Caller notes for Phase 2: [plans/consolidation-notes.md](plans/consolidation-notes.md). **Phase 4 addition (2026-12-17, D9):** `New-OZODirectoryWithSecurity` warns (still creates) when the nearest existing parent isn't owned by Administrators, SYSTEM, TrustedInstaller or the running account, or its owner can't be read (the human's decision on PaulBlart's Low); Pshelly, 336 passed in pwsh 7.6.11 and 5.1, callers' suites unchanged and green. Waits for the publication party (the human publishes); before it, Contesta re-runs the suite.
 
 ## Next steps
 
-1. **Ask the human:** "OK to run merge-release for OZOFiles v1.2.0?" and the
-   questions below. The human signs (Sectigo; first Sectigo-signed
-   version) and publishes.
-2. **Test follow-ups (Pshelly), not blocking** (Contesta's final audit; her
+1. **Test follow-ups (Pshelly), not blocking** (Contesta's final audit; her
    mutants in [KNOWLEDGE.md](KNOWLEDGE.md)): `OZODirectorySummary.Tests.ps1:210-225`
    assert `problemPaths` empty and no hidden file in `longPaths` (M47);
    folder's own duplicate SID (M10); Cert:-drive test for the FileSystem
@@ -55,7 +65,5 @@ None. merge-release waits for the human's go-ahead.
   dependency at the next major.
 - Alternate data streams: pwsh 7 writes the stream, 5.1 refuses. Refuse a
   `:` after the drive letter in both? (Pshelly recommends.)
-- Drop-box folders now report writable (D6, was False with a leftover file):
-  confirm.
 - The human's SID and profile path stay in git history from the 1.0.0
   docs (Lawra: low exposure, don't rewrite public history).

@@ -286,11 +286,17 @@ Describe "Set-OZOBase64ToFile paths (PaulBlart L1, L3; Contesta F9)" {
     It "returns False, and writes nothing, for a <Prefix> device path" -ForEach @(
         @{ Prefix = "\\?\" }
         @{ Prefix = "\\.\" }
+        @{ Prefix = "//?/" }
+        @{ Prefix = "//./" }
     ) {
         $Target = Join-Path -Path $script:Folder.FullName -ChildPath "device.bin"
         $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($B, $P) Set-OZOBase64ToFile -Base64 $B -Path $P } -ArgumentList $script:Base64, ($Prefix + $Target)
         @($Result.Output) | Should -Be @($false)
         Test-Path -LiteralPath $Target | Should -BeFalse
+        # Rejected before any probe or write; the TestDrive guard would otherwise turn the device-path write into an error and hide it (1.2.0 wrote through //?/ and //./ paths outside the suite)
+        $Result.Errors.Count | Should -Be 0
+        Should -Invoke -ModuleName OZOFiles -CommandName New-OZOFilesProbeFile -Times 0 -Exactly
+        Should -Invoke -ModuleName OZOFiles -CommandName Write-OZOFilesByteArray -Times 0 -Exactly
     }
     It "returns False for a folder where files can't be created" {
         $Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User

@@ -23,7 +23,7 @@ The `Set-OZOBase64ToFile` function decodes a Base64 string and writes the bytes 
 
 A relative path or a bare file name is resolved against the current PowerShell location (the one `Get-Location` shows), and PowerShell drive paths are accepted. The folder must already exist.
 
-The function writes only to ordinary file-system paths. It returns False and writes nothing for a path outside the file system (such as `HKCU:\` or `Variable:\`), a path that isn't rooted, a `\\?\` or `\\.\` device path, or a path with no folder.
+The function writes only to ordinary file-system paths. It returns False and writes nothing for a path outside the file system (such as `HKCU:\` or `Variable:\`), a path that isn't rooted, a `\\?\` or `\\.\` device path (with either slash, so `//?/` and `//./` too), or a path with no folder.
 
 The function returns:
 

@@ -2,6 +2,41 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-17 (Pshelly: hollow D9 test fixed; F5 killed)
+
+- Agents: Pshelly. Test only; `OZOFiles/OZOFiles.psm1` not changed.
+- `Tests/Unit/New-OZODirectoryWithSecurity.Tests.ps1:317` now captures the error (`Should -Throw -PassThru`) and asserts the message names the owner and is `-Not -BeLike "*can't be read*"`.
+- **F5 killed:** in a copy outside the repo with the owner `If` moved inside the inner `Try`, a fresh pwsh 7 run of that test fails at the new `-Not -BeLike` line (message "The owner of '...' can't be read (... is owned by ...)").
+- Suite on the real code: 336 passed, 0 failed, 0 skipped in pwsh 7.6.11 and 5.1.26100 (Pester 6.2.0); PSScriptAnalyzer 0 findings.
+
+## 2026-12-17 (Contesta: pre-publication re-run of 1.3.0 at `ac4b583`; green, one hollow claim)
+
+- Agents: Contesta. Code and tests not edited.
+- Official run, unelevated, the documented commands from the repo root: **336 passed on Windows PowerShell 5.1.26100.10248 and PowerShell 7.6.11** (Pester 6.2.0, Windows 11 10.0.26300), exit 0, none skipped. Includes T11's access-denied test and D9's 19 tests.
+- D9 mutants (`742efdd`; copy outside the repo, fresh pwsh 7 per mutant, `New-OZODirectoryWithSecurity.Tests.ps1`, control 53/53): **F1** TrustedInstaller not exempt, killed; **F2** running account not exempt, killed; **F3** owner check after creation, killed; **F4** owner check before the link check, killed; **F6** no "can't be read" warning, killed; **F7** owner read from the new path instead of the parent, killed; **F5 survived**: the owner `If` moved inside the inner `Try`, so a `-WarningAction Stop` lands in its `Catch` and is reported as "The owner of ... can't be read (... is owned by ...)".
+- **Hollow** (Pshelly): `Tests/Unit/New-OZODirectoryWithSecurity.Tests.ps1:317` claims "with the owner warning and not the can't-be-read one", but `-ExpectedMessage "*'<parent>' is owned by*"` also matches the can't-be-read message, which quotes the caught warning. Capture the error (`Should -Throw -PassThru`) and also assert its message is `-Not -BeLike "*can't be read*"`; F5 should then die. Not a code defect: the shipped code reports correctly.
+- Note: `:323` also checks the psm1's text for the TrustedInstaller SID; harmless, the behavioural row catches F1.
+
+## 2026-12-17 (1.3.0, Phase 4: parent-owner warning)
+
+- Agents: Pshelly
+- The human decided to warn on PaulBlart's out-of-scope Low (Prerequisites review `e2170d0`). `New-OZODirectoryWithSecurity` now warns, and still creates the folder, when the nearest existing parent's owner isn't Administrators, SYSTEM, TrustedInstaller or the running account, or can't be read (D9). Private seam `Get-OZOFilesOwnerSid`; `Write-Warning` added to the test suite's read-only command list.
+- 19 new tests (15 failed first on the old code; 2 are pins, the real-owner read and the TrustedInstaller SID check). Suite: 336 passed, 0 failed, 0 skipped, in pwsh 7.6.11 and 5.1.26100 (runner exit 0); PSScriptAnalyzer clean.
+- Callers' suites green without changes: Create-VMs 381, Customize-ISOs 403, Implement-Prerequisites 492 (also `-NonInteractive`), Installer-Customizer 122 (5.1 and 7 each), Support-Doctor 198 (5.1). None of them produced the warning.
+
+## 2026-12-15 (1.3.0 development, function consolidation)
+
+- Agents: consultant, Pshelly, PaulBlart, Commela, Contesta
+- Added six ACL, link and download-mark functions from the OZO Lab scripts and Installer-Customizer; version 1.3.0 on `development`.
+- PaulBlart: 0 critical/high, 2 medium and 4 low, all fixed except #5 (a Lab-Customize-ISOs change, Phase 2) and #9 (a question for the human); `Set-OZOBase64ToFile` device-path gap fixed too.
+- Contesta: Green and sound at 315 per edition (mutants T00-T40 in KNOWLEDGE.md); Pshelly then killed T11 with a real access-denied test (317 per edition).
+
+## 2026-12-08 (release 1.2.0)
+
+- Agents: consultant
+- Working-tree line endings fixed (8 files LF or mixed on disk; index already LF; re-checked out as CRLF, nothing to commit).
+- The human confirmed the drop-box behaviour change (D7). merge-release: PR #3 squash-merged as `308cd58`; release v1.2.0 at https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/releases/tag/v1.2.0. `development` rebuilt from `main`. The human published 1.2.0 to the Gallery; the consultant verified it (`-VerifyOnly`: Verified; Verified-Upgrade check with dependencies: 0 failures).
+
 ## 2026-12-08 (night, docs only)
 
 - Agents: consultant

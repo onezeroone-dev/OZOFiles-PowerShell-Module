@@ -76,9 +76,9 @@ $OZOTestGuardedCommands = [Ordered]@{
     "Set-Acl"       = "Microsoft.PowerShell.Security\Set-Acl"
 }
 # The private wrappers around static .NET writes, which Register-OZOFilesTestDoubles.ps1 guards with Assert-OZOTestDriveDotNetPath
-$OZOTestGuardedWrappers = @("Write-OZOFilesByteArray", "New-OZOFilesProbeFile")
+$OZOTestGuardedWrappers = @("Write-OZOFilesByteArray", "New-OZOFilesProbeFile", "New-OZOFilesDirectoryWithAcl")
 # The commands the module may call without a guard, because they don't write to the file system (Out-File, Tee-Object, Export-*, Expand-Archive and the like must never be added here)
-$OZOTestReadOnlyCommands = @("Add-Member", "Export-ModuleMember", "ForEach-Object", "Get-Acl", "Get-ChildItem", "Get-Date", "Get-Item", "Get-Location", "Join-Path", "New-Guid", "Out-Null", "Set-StrictMode", "Test-Path", "Where-Object", "Write-OZOProvider", "Write-Verbose")
+$OZOTestReadOnlyCommands = @("Add-Member", "Export-ModuleMember", "ForEach-Object", "Get-Acl", "Get-ChildItem", "Get-Date", "Get-Item", "Get-Location", "Join-Path", "New-Guid", "Out-Null", "Set-StrictMode", "Test-Path", "Where-Object", "Write-OZOProvider", "Write-Verbose", "Write-Warning")
 
 Function Assert-OZOTestDriveDotNetPath {
     <#

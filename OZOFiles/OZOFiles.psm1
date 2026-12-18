@@ -217,7 +217,578 @@ Function Write-OZOFilesByteArray {
     }
 }
 
+# Test-OZOFilesWindows function
+Function Test-OZOFilesWindows {
+    <#
+        .SYNOPSIS
+        Determines whether the session runs on Windows.
+        .DESCRIPTION
+        The Test-OZOFilesWindows function returns True on Windows, and otherwise False. It reads the operating system platform, because the $IsWindows variable doesn't exist in Windows PowerShell 5.1. The functions that read or change Windows access control lists, alternate data streams or reparse points use it; it is a function so that the unit tests can replace it. The function isn't exported.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.Boolean. This function returns True on Windows, and otherwise False.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([Boolean])]
+    Param()
+    # Return whether the platform is Windows
+    return ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
+}
+
+# Get-OZOFilesPlatformError function
+Function Get-OZOFilesPlatformError {
+    <#
+        .SYNOPSIS
+        Gets the error record that a Windows-only function raises on another operating system.
+        .DESCRIPTION
+        The Get-OZOFilesPlatformError function returns an error record that holds a PlatformNotSupportedException naming the function, for the function to raise with ThrowTerminatingError. The function isn't exported.
+        .PARAMETER Name
+        Specifies the name of the Windows-only function.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.Management.Automation.ErrorRecord. This function returns the error record.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([System.Management.Automation.ErrorRecord])]
+    Param(
+        [Parameter(Mandatory=$true)][String]$Name
+    )
+    # Return an error record that names the function
+    return [System.Management.Automation.ErrorRecord]::new([System.PlatformNotSupportedException]::new($Name + " runs only on Windows."),"OZOFilesWindowsOnly",[System.Management.Automation.ErrorCategory]::NotImplemented,$Name)
+}
+
+# Get-OZOFilesUnwrappedError function
+Function Get-OZOFilesUnwrappedError {
+    <#
+        .SYNOPSIS
+        Gets an error record that carries the original .NET exception.
+        .DESCRIPTION
+        The Get-OZOFilesUnwrappedError function returns ErrorRecord unchanged, unless its exception is a MethodInvocationException (which PowerShell wraps around an exception from a .NET method); then it returns a new error record that holds the inner exception, so that a caller's Catch for a type such as System.IO.FileNotFoundException matches. The function isn't exported.
+        .PARAMETER ErrorRecord
+        Specifies the error record to unwrap.
+        .PARAMETER TargetObject
+        Specifies the object the error is about, usually the path.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.Management.Automation.ErrorRecord. This function returns the error record to raise.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([System.Management.Automation.ErrorRecord])]
+    Param(
+        [Parameter(Mandatory=$true)][System.Management.Automation.ErrorRecord]$ErrorRecord,
+        [Parameter(Mandatory=$false)][Object]$TargetObject = $null
+    )
+    # Determine if the exception is a MethodInvocationException that wraps another exception
+    If ($ErrorRecord.Exception -is [System.Management.Automation.MethodInvocationException] -and $null -ne $ErrorRecord.Exception.InnerException) {
+        # Exception is wrapped; return a new error record with the inner exception
+        return [System.Management.Automation.ErrorRecord]::new($ErrorRecord.Exception.InnerException,"OZOFilesIOError",[System.Management.Automation.ErrorCategory]::ReadError,$TargetObject)
+    }
+    # Exception isn't wrapped; return the error record unchanged
+    return $ErrorRecord
+}
+
+# Resolve-OZOFilesLiteralPath function
+Function Resolve-OZOFilesLiteralPath {
+    <#
+        .SYNOPSIS
+        Resolves a literal path to a full file-system path, without following links.
+        .DESCRIPTION
+        The Resolve-OZOFilesLiteralPath function resolves LiteralPath against the current PowerShell location (not the process's working directory), accepting PowerShell drive and provider-qualified paths, and returns the full file-system path with no trailing separator (except for a root such as C:\). Brackets aren't wildcards. The path doesn't have to exist. A path outside the file system (such as HKCU:\) or a \\?\ or \\.\ device path raises an ArgumentException as a terminating error for the calling statement. The function isn't exported.
+        .PARAMETER LiteralPath
+        Specifies the path to resolve.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.String. This function returns the full file-system path.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([String])]
+    Param(
+        [Parameter(Mandatory=$true)][String]$LiteralPath
+    )
+    # Resolve LiteralPath against the PowerShell location, and get the provider it belongs to
+    $pathProvider = $null
+    $pathDrive    = $null
+    [String] $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($LiteralPath,[ref]$pathProvider,[ref]$pathDrive)
+    # Determine if the path isn't an ordinary, rooted file-system path
+    If ($null -eq $pathProvider -or $pathProvider.Name -ne "FileSystem" -or $fullPath -match '^\\\\[?.]\\' -or [System.IO.Path]::IsPathRooted($fullPath) -eq $false) {
+        # Path isn't an ordinary file-system path; raise an error
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.ArgumentException]::new("'" + $LiteralPath + "' isn't a file-system path."),"OZOFilesNotFileSystemPath",[System.Management.Automation.ErrorCategory]::InvalidArgument,$LiteralPath))
+    }
+    # Normalise the path, removing . and .. parts
+    $fullPath = [System.IO.Path]::GetFullPath($fullPath)
+    # Determine if normalising made a device path, as it does from //?/ or //./ (forward slashes)
+    If ($fullPath -match '^\\\\[?.]\\') {
+        # Path is a device path; raise an error
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.ArgumentException]::new("'" + $LiteralPath + "' isn't a file-system path."),"OZOFilesNotFileSystemPath",[System.Management.Automation.ErrorCategory]::InvalidArgument,$LiteralPath))
+    }
+    # Determine if the path is longer than its root and ends with a separator; if so, remove the separator
+    If ($fullPath.Length -gt [System.IO.Path]::GetPathRoot($fullPath).Length) { $fullPath = $fullPath.TrimEnd([System.IO.Path]::DirectorySeparatorChar,[System.IO.Path]::AltDirectorySeparatorChar) }
+    # Return the full path
+    return $fullPath
+}
+
+# Test-OZOFilesEntry function
+Function Test-OZOFilesEntry {
+    <#
+        .SYNOPSIS
+        Determines whether anything exists at a full path, without following a link at the end of it.
+        .DESCRIPTION
+        The Test-OZOFilesEntry function returns True if a file, folder or link (even one whose target is gone) exists at LiteralPath, and False if nothing does. It reads the entry's own attributes, so a link isn't followed. Any other failure, such as access denied, raises the error as a terminating error for the calling statement, so the caller never takes "can't tell" for "nothing there". The function isn't exported.
+        .PARAMETER LiteralPath
+        Specifies the full file-system path to test.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.Boolean. This function returns True if an entry exists, and False if nothing does.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([Boolean])]
+    Param(
+        [Parameter(Mandatory=$true)][String]$LiteralPath
+    )
+    # Try to read the entry's own attributes
+    Try {
+        $null = [System.IO.File]::GetAttributes($LiteralPath)
+        # Success; an entry exists, so return True
+        return $true
+    } Catch [System.IO.FileNotFoundException],[System.IO.DirectoryNotFoundException] {
+        # Nothing exists at the path; return False
+        return $false
+    } Catch {
+        # Failure; the entry can't be read, so raise the error in the caller's statement
+        $PSCmdlet.ThrowTerminatingError((Get-OZOFilesUnwrappedError -ErrorRecord $_ -TargetObject $LiteralPath))
+    }
+}
+
+# Test-OZOFilesReparsePoint function
+Function Test-OZOFilesReparsePoint {
+    <#
+        .SYNOPSIS
+        Determines whether the entry at a full path is a reparse point, without following it.
+        .DESCRIPTION
+        The Test-OZOFilesReparsePoint function returns True if the entry at LiteralPath is a reparse point (a junction, symbolic link, mount point or other reparse point), and otherwise False. It reads the entry's own attributes, so a link isn't followed. If the attributes can't be read, including when nothing exists at the path, it raises the original .NET exception (such as System.IO.FileNotFoundException or System.UnauthorizedAccessException) as a terminating error for the calling statement. The function isn't exported.
+        .PARAMETER LiteralPath
+        Specifies the full file-system path to test.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.Boolean. This function returns True for a reparse point, and otherwise False.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([Boolean])]
+    Param(
+        [Parameter(Mandatory=$true)][String]$LiteralPath
+    )
+    # Try to read the entry's own attributes
+    Try {
+        [System.IO.FileAttributes] $entryAttributes = [System.IO.File]::GetAttributes($LiteralPath)
+        # Success; return whether the entry is a reparse point
+        return (($entryAttributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
+    } Catch {
+        # Failure; the entry is missing or can't be read, so raise the original exception in the caller's statement
+        $PSCmdlet.ThrowTerminatingError((Get-OZOFilesUnwrappedError -ErrorRecord $_ -TargetObject $LiteralPath))
+    }
+}
+
+# Find-OZOFilesChildReparsePoint function
+Function Find-OZOFilesChildReparsePoint {
+    <#
+        .SYNOPSIS
+        Writes the full path of each reparse point under a folder, without entering any of them.
+        .DESCRIPTION
+        The Find-OZOFilesChildReparsePoint function lists the folder's children, hidden and system items included, and writes the full path of each one that is a reparse point to the pipeline as soon as it is found; it then searches each child folder that isn't a reparse point the same way. It never enters a reparse point, so a junction loop or a link that leads elsewhere isn't followed. If a folder can't be listed, it raises the error as a terminating error for the calling statement. The function isn't exported.
+        .PARAMETER LiteralPath
+        Specifies the full file-system path of the folder to search.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.String. This function writes the full path of each reparse point it finds.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([String])]
+    Param(
+        [Parameter(Mandatory=$true)][String]$LiteralPath
+    )
+    # Try to list the folder's children, and search them
+    Try {
+        # Iterate over the children, hidden and system items included
+        ForEach ($childItem in @(Get-ChildItem -LiteralPath $LiteralPath -Force -ErrorAction Stop)) {
+            # Determine if the child is a reparse point
+            If (($childItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+                # Child is a reparse point; write its path, and don't enter it
+                $childItem.FullName
+            # ElseIf determine if the child is a folder
+            } ElseIf ($childItem -is [System.IO.DirectoryInfo]) {
+                # Child is a folder; search it
+                Find-OZOFilesChildReparsePoint -LiteralPath $childItem.FullName -ErrorAction Stop
+            }
+        }
+    } Catch {
+        # Failure; a folder can't be listed, so raise the error in the caller's statement
+        $PSCmdlet.ThrowTerminatingError((Get-OZOFilesUnwrappedError -ErrorRecord $_ -TargetObject $LiteralPath))
+    }
+}
+
+# Get-OZOFilesAccountName function
+Function Get-OZOFilesAccountName {
+    <#
+        .SYNOPSIS
+        Gets the account name for a security identifier (SID), or the SID itself.
+        .DESCRIPTION
+        The Get-OZOFilesAccountName function translates a SID to its account name, such as BUILTIN\Users, in the system's language. If the SID can't be translated (for example, an account that was deleted, or a domain that can't be reached), it returns the SID. Translating a domain SID can ask a domain controller. The function isn't exported.
+        .PARAMETER Sid
+        Specifies the SID, as a string such as S-1-5-32-545.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.String. This function returns the account name or the SID.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([String])]
+    Param(
+        [Parameter(Mandatory=$true)][String]$Sid
+    )
+    # Try to translate the SID to an account name
+    Try {
+        return ([System.Security.Principal.SecurityIdentifier]::new($Sid).Translate([System.Security.Principal.NTAccount]).Value)
+    } Catch {
+        # Failure; return the SID itself
+        Write-Verbose -Message ($Sid + " can't be translated to an account name: " + $_.Exception.Message)
+        return $Sid
+    }
+}
+
+# Get-OZOFilesRuleSignature function
+Function Get-OZOFilesRuleSignature {
+    <#
+        .SYNOPSIS
+        Gets a text summary of the explicit access rules of a security object, for comparing two of them.
+        .DESCRIPTION
+        The Get-OZOFilesRuleSignature function returns one line for each explicit (not inherited) access rule of AclObject, giving the SID, rights, inheritance flags, propagation flags and type as numbers, sorted, so that two objects with the same rules in any order return the same text. The function isn't exported.
+        .PARAMETER AclObject
+        Specifies the security object.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.String. This function returns the summary.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([String])]
+    Param(
+        [Parameter(Mandatory=$true)][System.Security.AccessControl.FileSystemSecurity]$AclObject
+    )
+    # Collect one line for each explicit rule, read as SIDs so that no translation can fail
+    [System.Collections.Generic.List[String]] $ruleLines = @()
+    ForEach ($accessRule in @($AclObject.GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier]))) {
+        $ruleLines.Add(($accessRule.IdentityReference.Value + "|" + [Int32]$accessRule.FileSystemRights + "|" + [Int32]$accessRule.InheritanceFlags + "|" + [Int32]$accessRule.PropagationFlags + "|" + [Int32]$accessRule.AccessControlType))
+    }
+    # Sort the lines and return them as one string
+    $ruleLines.Sort([System.StringComparer]::Ordinal)
+    return ($ruleLines -join "`n")
+}
+
+# New-OZOFilesDirectoryWithAcl function
+Function New-OZOFilesDirectoryWithAcl {
+    <#
+        .SYNOPSIS
+        Creates a folder with an access control list in one step.
+        .DESCRIPTION
+        The New-OZOFilesDirectoryWithAcl function creates the folder at LiteralPath, and any missing parent folders, with Security applied as they are created: with [System.IO.Directory]::CreateDirectory(String, DirectorySecurity) on .NET Framework (Windows PowerShell 5.1), and with [System.IO.FileSystemAclExtensions]::Create on .NET 6 and later (PowerShell 7). If a folder already exists at the path, .NET returns it without applying Security, so the caller must check first and verify afterwards. LiteralPath must be a full file-system path. If the folder can't be created, the function raises the error as a terminating error for the calling statement. New-OZODirectoryWithSecurity uses it; it is a wrapper around static .NET calls so that the unit tests can guard it. The function isn't exported.
+        .PARAMETER LiteralPath
+        Specifies the full path of the folder to create.
+        .PARAMETER Security
+        Specifies the access control list to create the folder with.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        None. This function returns no output.
+    #>
+
+    # Parameters
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private wrapper around a static .NET call; New-OZODirectoryWithSecurity, its only caller, calls ShouldProcess first.')]
+    [CmdletBinding()]
+    [OutputType([Void])]
+    Param(
+        [Parameter(Mandatory=$true)][String]$LiteralPath,
+        [Parameter(Mandatory=$true)][System.Security.AccessControl.DirectorySecurity]$Security
+    )
+    # Try to create the folder with its access control list
+    Try {
+        # Determine if .NET Framework's CreateDirectory accepts an access control list (Windows PowerShell 5.1); .NET 6 and later moved that to FileSystemAclExtensions (PowerShell 7)
+        If ($null -ne [System.IO.Directory].GetMethod("CreateDirectory",[Type[]]@([String],[System.Security.AccessControl.DirectorySecurity]))) {
+            # .NET Framework; create the folder with its access control list
+            $null = [System.IO.Directory]::CreateDirectory($LiteralPath,$Security)
+        } Else {
+            # .NET 6 or later; create the folder with its access control list (a function resolves this type when it runs, so Windows PowerShell 5.1 never sees it)
+            [System.IO.FileSystemAclExtensions]::Create([System.IO.DirectoryInfo]::new($LiteralPath),$Security)
+        }
+    } Catch {
+        # Failure; raise the original exception in the caller's statement
+        $PSCmdlet.ThrowTerminatingError((Get-OZOFilesUnwrappedError -ErrorRecord $_ -TargetObject $LiteralPath))
+    }
+}
+
+# Find-OZOFilesPathReparsePoint function
+Function Find-OZOFilesPathReparsePoint {
+    <#
+        .SYNOPSIS
+        Gets the first reparse point among a full path and its parent folders.
+        .DESCRIPTION
+        The Find-OZOFilesPathReparsePoint function checks the entry at LiteralPath and then each parent folder up to the root, taken from the text of the path so that no link is followed, and returns the full path of the first one that is a reparse point. It returns nothing if none is. If an entry can't be read, including when it doesn't exist, it raises the original .NET exception as a terminating error for the calling statement. New-OZODirectoryWithSecurity uses it. The function isn't exported.
+        .PARAMETER LiteralPath
+        Specifies the full file-system path to check.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.String. This function returns the full path of the first reparse point, or nothing.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([String])]
+    Param(
+        [Parameter(Mandatory=$true)][String]$LiteralPath
+    )
+    # Iterate over the path and its parents, nearest first, until past the root
+    [String] $checkPath = $LiteralPath
+    While ([String]::IsNullOrEmpty($checkPath) -eq $false) {
+        # Determine if the entry is a reparse point; if so, return its path
+        If ((Test-OZOFilesReparsePoint -LiteralPath $checkPath -ErrorAction Stop) -eq $true) { return $checkPath }
+        # Go up one folder
+        $checkPath = [System.IO.Path]::GetDirectoryName($checkPath)
+    }
+}
+
+# Test-OZOFilesCreatedDirectory function
+Function Test-OZOFilesCreatedDirectory {
+    <#
+        .SYNOPSIS
+        Determines whether a folder that was just created has the access control list it was created with.
+        .DESCRIPTION
+        The Test-OZOFilesCreatedDirectory function reads the access control list of the folder at LiteralPath and returns True if it has exactly the explicit entries of Security, is protected from inheritance when Security is, and has the owner that Security names; when Security names no owner, the owner must be Administrators (S-1-5-32-544), SYSTEM (S-1-5-18) or the account running the session. Otherwise it returns False, meaning that another account created or changed the folder first. If the access control list can't be read, it raises the error as a terminating error for the calling statement. New-OZODirectoryWithSecurity uses it. The function isn't exported.
+        .PARAMETER LiteralPath
+        Specifies the full file-system path of the folder.
+        .PARAMETER Security
+        Specifies the access control list the folder was created with.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.Boolean. This function returns True if the folder matches, and otherwise False.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([Boolean])]
+    Param(
+        [Parameter(Mandatory=$true)][String]$LiteralPath,
+        [Parameter(Mandatory=$true)][System.Security.AccessControl.DirectorySecurity]$Security
+    )
+    # Read the folder's access control list, and the owners that Security names and the folder has
+    $createdAcl  = Get-Acl -LiteralPath $LiteralPath -ErrorAction Stop
+    $wantedOwner = $Security.GetOwner([System.Security.Principal.SecurityIdentifier])
+    $actualOwner = $createdAcl.GetOwner([System.Security.Principal.SecurityIdentifier])
+    # Determine if the explicit entries or the protection differ
+    If ((Get-OZOFilesRuleSignature -AclObject $createdAcl) -ne (Get-OZOFilesRuleSignature -AclObject $Security) -or ($Security.AreAccessRulesProtected -eq $true -and $createdAcl.AreAccessRulesProtected -eq $false)) {
+        # Entries or protection differ; return False
+        return $false
+    }
+    # Determine if the folder has no owner that can be read
+    If ($null -eq $actualOwner) {
+        # Owner can't be read; return False
+        return $false
+    }
+    # Determine if Security names an owner
+    If ($null -ne $wantedOwner) {
+        # Security names an owner; return whether the folder has it
+        return ($actualOwner.Value -eq $wantedOwner.Value)
+    }
+    # Security names no owner; return whether the owner is Administrators, SYSTEM or the account running the session, because another owner keeps the right to change the entries
+    return (@("S-1-5-32-544","S-1-5-18",[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value) -contains $actualOwner.Value)
+}
+
+# Get-OZOFilesOwnerSid function
+Function Get-OZOFilesOwnerSid {
+    <#
+        .SYNOPSIS
+        Gets the owner of a file or folder as a security identifier (SID).
+        .DESCRIPTION
+        The Get-OZOFilesOwnerSid function reads the access control list of the entry at LiteralPath and returns its owner as a SID string, such as S-1-5-32-544, so that no translation to an account name can fail. If the access control list can't be read, including when the entry doesn't exist, it raises the error as a terminating error for the calling statement; if it names no owner, it raises an InvalidOperationException. New-OZODirectoryWithSecurity uses it; it is a function so that the unit tests can replace it. The function isn't exported.
+        .PARAMETER LiteralPath
+        Specifies the full file-system path of the file or folder.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.String. This function returns the owner's SID.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([String])]
+    Param(
+        [Parameter(Mandatory=$true)][String]$LiteralPath
+    )
+    # Try to read the owner as a SID
+    Try {
+        $ownerSid = (Get-Acl -LiteralPath $LiteralPath -ErrorAction Stop).GetOwner([System.Security.Principal.SecurityIdentifier])
+        # Determine if the access control list names no owner
+        If ($null -eq $ownerSid) {
+            # No owner; raise an error
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new("'" + $LiteralPath + "' has no owner in its access control list."),"OZOFilesNoOwner",[System.Management.Automation.ErrorCategory]::InvalidData,$LiteralPath))
+        }
+        # Owner found; return its SID
+        return $ownerSid.Value
+    } Catch {
+        # Failure; raise the original error in the caller's statement
+        $PSCmdlet.ThrowTerminatingError((Get-OZOFilesUnwrappedError -ErrorRecord $_ -TargetObject $LiteralPath))
+    }
+}
+
 # FUNCTIONS
+
+# Get-OZOAclWriter function
+Function Get-OZOAclWriter {
+    <#
+        .SYNOPSIS
+        Gets the accounts, other than Administrators and SYSTEM, that the permissions of a file or folder allow to change it.
+        .DESCRIPTION
+        The Get-OZOAclWriter function reads the access control list of a file or folder, or takes one that you supply, and returns an object for each account that an Allow entry gives a write-type right: WriteData, AppendData, WriteExtendedAttributes, DeleteSubdirectoriesAndFiles, WriteAttributes, Delete, ChangePermissions, TakeOwnership, GENERIC_ALL or GENERIC_WRITE. Inherited entries are included. Entries for Administrators (S-1-5-32-544), SYSTEM (S-1-5-18), CREATOR OWNER (S-1-3-0, which only stands in for the creator of each new item) and OWNER RIGHTS (S-1-3-4, which limits an owner) are left out, and Deny entries are ignored rather than subtracted. The owner, if it isn't Administrators or SYSTEM, is returned too when it can write: an owner can always change the permissions (ChangePermissions), unless an OWNER RIGHTS entry applies to the item, in which case the owner has only the rights that the OWNER RIGHTS Allow entries grant. Each account is returned once, in the order of the entries, and an owner that no entry lets write comes last. Each object has a Sid property and a Name property (the account name in the system's language, such as BUILTIN\Users, or the SID if it can't be translated). With IdentityFilter, only the listed SIDs are returned; with ExcludeInheritOnly, entries that apply only to the items inside a folder, not to the folder itself, are ignored; with Right, a different set of rights counts as writing. If the access control list can't be read, including when the path doesn't exist, the function raises the error as a terminating error. The function runs only on Windows.
+        .PARAMETER LiteralPath
+        Specifies the path of the file or folder whose access control list to read. Characters such as [ and ] are taken literally. You can pipe paths, or objects with a PSPath property such as the output of Get-ChildItem, to this parameter.
+        .PARAMETER AclObject
+        Specifies an access control list to inspect, such as the output of Get-Acl, instead of reading one from a path.
+        .PARAMETER IdentityFilter
+        Specifies the SIDs to report, such as S-1-5-32-545 (Users), S-1-5-11 (Authenticated Users), S-1-1-0 (Everyone) and S-1-5-4 (INTERACTIVE). Accounts with other SIDs aren't returned. Administrators, SYSTEM, CREATOR OWNER and OWNER RIGHTS are never returned, even if they are listed.
+        .PARAMETER ExcludeInheritOnly
+        Ignores entries that apply only to the items inside a folder (inherit-only entries), so that only entries that apply to the file or folder itself count.
+        .PARAMETER Right
+        Specifies the rights that count as writing, instead of the default set; for example "WriteData, AppendData, ChangePermissions, TakeOwnership". An entry counts if it grants any of them. The owner's implicit right counts only if Right includes ChangePermissions.
+        .EXAMPLE
+        Get-OZOAclWriter -LiteralPath $env:ProgramData
+        This command returns each account, other than Administrators and SYSTEM, that can change the ProgramData folder.
+        .EXAMPLE
+        Get-OZOAclWriter -AclObject (Get-Acl -LiteralPath $env:ProgramData) -IdentityFilter "S-1-5-32-545","S-1-5-11","S-1-1-0","S-1-5-4" -ExcludeInheritOnly | Select-Object -ExpandProperty Name
+        This command returns the names of the broad groups (Users, Authenticated Users, Everyone and INTERACTIVE) that can change the ProgramData folder itself.
+        .INPUTS
+        System.String. You can pipe a path to this function.
+        .OUTPUTS
+        System.Management.Automation.PSCustomObject. This function returns an object with Sid and Name properties for each account that can change the item. The objects have the type name OZOAclWriter.
+        .LINK
+        https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Get-OZOAclWriter.md
+        .NOTES
+        Translating a domain account's SID to a name can ask a domain controller, which takes time if one can't be reached. The function reports what the entries allow; it doesn't work out effective access, so a Deny entry doesn't hide an account.
+    #>
+
+    # Parameters
+    [CmdletBinding(DefaultParameterSetName="LiteralPath")]
+    [OutputType([PSCustomObject])]
+    Param(
+        [Parameter(Mandatory=$true,ParameterSetName="LiteralPath",ValueFromPipeline=$true,ValueFromPipelineByPropertyName=$true,HelpMessage="Specifies the path of the file or folder whose access control list to read.")][Alias("PSPath")][ValidateNotNullOrEmpty()][String]$LiteralPath,
+        [Parameter(Mandatory=$true,ParameterSetName="AclObject",HelpMessage="Specifies an access control list to inspect, instead of reading one from a path.")][System.Security.AccessControl.FileSystemSecurity]$AclObject,
+        [Parameter(Mandatory=$false,HelpMessage="Specifies the SIDs to report.")][ValidatePattern('^S-\d+(-\d+)+$')][String[]]$IdentityFilter,
+        [Parameter(Mandatory=$false,HelpMessage="Ignores entries that apply only to the items inside a folder.")][Switch]$ExcludeInheritOnly,
+        [Parameter(Mandatory=$false,HelpMessage="Specifies the rights that count as writing, instead of the default set.")][System.Security.AccessControl.FileSystemRights]$Right
+    )
+    # Check the platform once, before any input
+    Begin {
+        # Determine if the session isn't on Windows
+        If ((Test-OZOFilesWindows) -eq $false) {
+            # Not Windows; raise an error
+            $PSCmdlet.ThrowTerminatingError((Get-OZOFilesPlatformError -Name $MyInvocation.MyCommand.Name))
+        }
+        # Set the rights that count as writing, as an unsigned number, because generic rights read as negative numbers: the default set, or the rights in Right
+        [Int64] $writeMask = 1343029590
+        # Determine if Right was specified; if so, use it instead
+        If ($PSBoundParameters.ContainsKey("Right") -eq $true) { $writeMask = [Int64][BitConverter]::ToUInt32([BitConverter]::GetBytes([Int32]$Right),0) }
+        # Set the SIDs that are never reported: Administrators, SYSTEM, CREATOR OWNER and OWNER RIGHTS
+        [String[]] $skippedSids = @("S-1-5-32-544","S-1-5-18","S-1-3-0","S-1-3-4")
+    }
+    # Process each path from the parameter or the pipeline, or the access control list
+    Process {
+        # Determine if a path was given
+        If ($PSCmdlet.ParameterSetName -eq "LiteralPath") {
+            # Path was given; try to read its access control list
+            Try {
+                $AclObject = Get-Acl -LiteralPath $LiteralPath -ErrorAction Stop
+                # Success
+            } Catch {
+                # Failure; the access control list can't be read, so raise the error
+                $PSCmdlet.ThrowTerminatingError($_)
+            }
+        }
+        # Create a list of the SIDs already reported, so that each account is returned once
+        [System.Collections.Generic.List[String]] $foundSids = @()
+        # Iterate over the explicit and inherited entries, read as SIDs so that no translation can fail and the result doesn't depend on the system language
+        ForEach ($accessRule in @($AclObject.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]))) {
+            [String] $ruleSid = $accessRule.IdentityReference.Value
+            # Determine if the entry is a Deny entry, for an account that is never reported, outside IdentityFilter, or already found; if so, skip it
+            If ($accessRule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or $skippedSids -contains $ruleSid -or ($PSBoundParameters.ContainsKey("IdentityFilter") -eq $true -and $IdentityFilter -notcontains $ruleSid) -or $foundSids.Contains($ruleSid) -eq $true) { continue }
+            # Determine if ExcludeInheritOnly was specified and the entry applies only to the items inside the folder; if so, skip it
+            If ($ExcludeInheritOnly -eq $true -and ($accessRule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
+            # Read the entry's rights as an unsigned number; generic rights read as negative numbers
+            [Int64] $ruleMask = [Int64][BitConverter]::ToUInt32([BitConverter]::GetBytes([Int32]$accessRule.FileSystemRights),0)
+            # Determine if the entry grants any right that counts as writing
+            If (($ruleMask -band $writeMask) -ne 0) {
+                # Entry lets the account write; record it, and return an object with its SID and name
+                $foundSids.Add($ruleSid)
+                [PSCustomObject]@{
+                    PSTypeName = "OZOAclWriter"
+                    Sid        = $ruleSid
+                    Name       = (Get-OZOFilesAccountName -Sid $ruleSid)
+                }
+            }
+        }
+        # Get the owner, which has implicit rights unless OWNER RIGHTS entries replace them; an access control list built in memory may name none
+        $ownerSid = $AclObject.GetOwner([System.Security.Principal.SecurityIdentifier])
+        # Determine if there is an owner that isn't Administrators or SYSTEM, is within IdentityFilter, and isn't already found
+        If ($null -ne $ownerSid -and $skippedSids -notcontains $ownerSid.Value -and ($PSBoundParameters.ContainsKey("IdentityFilter") -eq $false -or $IdentityFilter -contains $ownerSid.Value) -and $foundSids.Contains($ownerSid.Value) -eq $false) {
+            # Control variables: whether an OWNER RIGHTS entry applies to the item itself (which removes the implicit rights), and the rights OWNER RIGHTS Allow entries grant
+            [Boolean] $hasOwnerRights = $false
+            [Int64]   $ownerMask      = 0
+            # Iterate over the OWNER RIGHTS entries
+            ForEach ($accessRule in @($AclObject.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq "S-1-3-4" })) {
+                [Boolean] $isInheritOnly = (($accessRule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0)
+                # Determine if the entry applies to the item itself; if so, the owner's implicit rights are replaced
+                If ($isInheritOnly -eq $false) { $hasOwnerRights = $true }
+                # Determine if the entry is an Allow entry that counts (ExcludeInheritOnly skips inherit-only entries); if so, add its rights, read as an unsigned number
+                If ($accessRule.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Allow -and ($ExcludeInheritOnly -eq $false -or $isInheritOnly -eq $false)) { $ownerMask = $ownerMask -bor [Int64][BitConverter]::ToUInt32([BitConverter]::GetBytes([Int32]$accessRule.FileSystemRights),0) }
+            }
+            # Determine if no OWNER RIGHTS entry applies to the item; then the owner has the implicit ReadPermissions and ChangePermissions rights too
+            If ($hasOwnerRights -eq $false) { $ownerMask = $ownerMask -bor [Int64]([System.Security.AccessControl.FileSystemRights]"ReadPermissions, ChangePermissions") }
+            # Determine if the owner's rights include any right that counts as writing
+            If (($ownerMask -band $writeMask) -ne 0) {
+                # Owner can write; record it, and return an object with its SID and name
+                $foundSids.Add($ownerSid.Value)
+                [PSCustomObject]@{
+                    PSTypeName = "OZOAclWriter"
+                    Sid        = $ownerSid.Value
+                    Name       = (Get-OZOFilesAccountName -Sid $ownerSid.Value)
+                }
+            }
+        }
+    }
+}
 
 # Get-OZOChildWriteTime function
 Function Get-OZOChildWriteTime {
@@ -449,6 +1020,270 @@ Function Get-OZOFileToBase64 {
     }
 }
 
+# Get-OZOReparsePoint function
+Function Get-OZOReparsePoint {
+    <#
+        .SYNOPSIS
+        Gets the junctions, symbolic links and other reparse points at a path, and optionally above and under it.
+        .DESCRIPTION
+        The Get-OZOReparsePoint function returns the full path of the item at LiteralPath if it is a reparse point (a junction, symbolic link, mount point or other reparse point, such as a cloud placeholder file). With Ancestors, it also returns each parent folder up to the root that is a reparse point, nearest first; the parents come from the text of the path, so a link along the way isn't followed. With Recurse, it also returns every reparse point under a folder, hidden and system items included, without entering any of them, so a junction loop or a link that leads elsewhere is never followed. The paths are returned in that order, each as soon as it is found, so Select-Object -First 1 stops the search early. If nothing is a reparse point, the function returns nothing. The function fails closed: if any entry it checks can't be read, including when LiteralPath or a parent doesn't exist, or a folder under it can't be listed, it raises the original error (for example System.IO.FileNotFoundException, System.IO.DirectoryNotFoundException or System.UnauthorizedAccessException) as a terminating error, so that "can't tell" is never taken for "no link". The function runs only on Windows.
+        .PARAMETER LiteralPath
+        Specifies the path of the item to check. A relative path is resolved against the current PowerShell location, and characters such as [ and ] are taken literally. You can pipe paths, or objects with a PSPath property such as the output of Get-ChildItem, to this parameter.
+        .PARAMETER Ancestors
+        Also checks each parent folder of the item, up to the root.
+        .PARAMETER Recurse
+        Also checks everything under the item, if it is a folder that isn't itself a reparse point.
+        .EXAMPLE
+        Get-OZOReparsePoint -LiteralPath "C:\Builds\Staging" -Ancestors -Recurse
+        This command returns the path of each junction or link that is the Staging folder, one of its parents, or anything under it. It returns nothing if there are none.
+        .EXAMPLE
+        Get-OZOReparsePoint -LiteralPath "C:\Builds" -Recurse | Select-Object -First 1
+        This command returns the first reparse point it finds under C:\Builds, and stops searching.
+        .EXAMPLE
+        Try { [Boolean]$isLinked = @(Get-OZOReparsePoint -LiteralPath $Path).Count -gt 0 } Catch [System.IO.FileNotFoundException],[System.IO.DirectoryNotFoundException] { [Boolean]$isLinked = $false }
+        This command treats a path where nothing exists as not linked, while any other failure, such as access denied, still stops the caller.
+        .INPUTS
+        System.String. You can pipe a path to this function.
+        .OUTPUTS
+        System.String. This function returns the full path of each reparse point, with no trailing separator.
+        .LINK
+        https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Get-OZOReparsePoint.md
+        .NOTES
+        Each entry's own attributes are read, so a link at the end of a path isn't followed. The function can't stop a reparse point from appearing after it has checked: an account that can write to a folder can turn an empty folder inside it into a junction at any time, so check again just before each elevated write. Some redirections aren't reparse points and aren't found: hard links to files, and drive letters created with subst or mapped to a network share.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([String])]
+    Param(
+        [Parameter(Mandatory=$true,ValueFromPipeline=$true,ValueFromPipelineByPropertyName=$true,HelpMessage="Specifies the path of the item to check.")][Alias("PSPath")][ValidateNotNullOrEmpty()][String]$LiteralPath,
+        [Parameter(Mandatory=$false,HelpMessage="Also checks each parent folder of the item, up to the root.")][Switch]$Ancestors,
+        [Parameter(Mandatory=$false,HelpMessage="Also checks everything under the item, if it is a folder that isn't itself a reparse point.")][Switch]$Recurse
+    )
+    # Check the platform once, before any input
+    Begin {
+        # Determine if the session isn't on Windows
+        If ((Test-OZOFilesWindows) -eq $false) {
+            # Not Windows; raise an error
+            $PSCmdlet.ThrowTerminatingError((Get-OZOFilesPlatformError -Name $MyInvocation.MyCommand.Name))
+        }
+    }
+    # Process each path from the parameter or the pipeline
+    Process {
+        # Try to check the item, its parents and everything under it; any failure stops the function
+        Try {
+            # Resolve the path against the PowerShell location
+            [String] $fullPath = (Resolve-OZOFilesLiteralPath -LiteralPath $LiteralPath -ErrorAction Stop)
+            # Get whether the item itself is a reparse point; this throws if it doesn't exist or can't be read
+            [Boolean] $itemIsLink = (Test-OZOFilesReparsePoint -LiteralPath $fullPath -ErrorAction Stop)
+            # Determine if the item is a reparse point; if so, return its path
+            If ($itemIsLink -eq $true) { $fullPath }
+            # Determine if Ancestors was specified
+            If ($Ancestors -eq $true) {
+                # Ancestors was specified; iterate over the parents from the text of the path, nearest first, until past the root
+                [String] $parentPath = [System.IO.Path]::GetDirectoryName($fullPath)
+                While ([String]::IsNullOrEmpty($parentPath) -eq $false) {
+                    # Determine if the parent is a reparse point; if so, return its path without a trailing separator (a root keeps its own)
+                    If ((Test-OZOFilesReparsePoint -LiteralPath $parentPath -ErrorAction Stop) -eq $true) { $(If ($parentPath.Length -gt [System.IO.Path]::GetPathRoot($parentPath).Length) { $parentPath.TrimEnd([System.IO.Path]::DirectorySeparatorChar) } Else { $parentPath }) }
+                    # Go up one folder
+                    $parentPath = [System.IO.Path]::GetDirectoryName($parentPath)
+                }
+            }
+            # Determine if Recurse was specified and the item is a folder that isn't a reparse point; a link is never entered
+            If ($Recurse -eq $true -and $itemIsLink -eq $false -and ([System.IO.File]::GetAttributes($fullPath) -band [System.IO.FileAttributes]::Directory) -ne 0) {
+                # Search everything under the folder, returning each reparse point as it is found
+                Find-OZOFilesChildReparsePoint -LiteralPath $fullPath -ErrorAction Stop
+            }
+        } Catch {
+            # Failure; an entry can't be read, so raise the original error rather than report no links
+            $PSCmdlet.ThrowTerminatingError((Get-OZOFilesUnwrappedError -ErrorRecord $_ -TargetObject $LiteralPath))
+        }
+    }
+}
+
+# New-OZOAdminOnlyDirectorySecurity function
+Function New-OZOAdminOnlyDirectorySecurity {
+    <#
+        .SYNOPSIS
+        Creates an access control list for a folder that only Administrators and SYSTEM can use.
+        .DESCRIPTION
+        The New-OZOAdminOnlyDirectorySecurity function returns a new DirectorySecurity object, in memory only, that is owned by Administrators (S-1-5-32-544), blocks inheritance from the parent folder without copying the inherited entries, and gives Administrators and SYSTEM (S-1-5-18) full control of the folder, its subfolders and files. Apply it with New-OZODirectoryWithSecurity when you create a folder, or with Set-Acl. Applying it needs an elevated session, because only an administrator can make Administrators the owner. The function runs only on Windows.
+        .EXAMPLE
+        New-OZODirectoryWithSecurity -LiteralPath "C:\Builds\Staging" -Security (New-OZOAdminOnlyDirectorySecurity)
+        This command, run elevated, creates the Staging folder so that only Administrators and SYSTEM can use it from the moment it exists.
+        .EXAMPLE
+        Set-Acl -LiteralPath "C:\Builds\Staging" -AclObject (New-OZOAdminOnlyDirectorySecurity)
+        This command, run elevated, replaces the permissions and owner of an existing folder.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.Security.AccessControl.DirectorySecurity. This function returns the access control list.
+        .LINK
+        https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/New-OZOAdminOnlyDirectorySecurity.md
+        .NOTES
+        Applied with Set-Acl to a folder that already exists, the new list doesn't remove any explicit entries from the files and folders already inside it.
+    #>
+
+    # Parameters
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Creates an object in memory only; it changes nothing on the system.')]
+    [CmdletBinding()]
+    [OutputType([System.Security.AccessControl.DirectorySecurity])]
+    Param()
+    # Determine if the session isn't on Windows
+    If ((Test-OZOFilesWindows) -eq $false) {
+        # Not Windows; raise an error
+        $PSCmdlet.ThrowTerminatingError((Get-OZOFilesPlatformError -Name $MyInvocation.MyCommand.Name))
+    }
+    # Build a protected access control list owned by Administrators
+    [System.Security.AccessControl.DirectorySecurity] $adminOnlySecurity = [System.Security.AccessControl.DirectorySecurity]::new()
+    $adminOnlySecurity.SetOwner([System.Security.Principal.SecurityIdentifier]::new("S-1-5-32-544"))
+    $adminOnlySecurity.SetAccessRuleProtection($true,$false)
+    # Iterate over Administrators and SYSTEM; give each full control of the folder, its subfolders and files
+    ForEach ($adminSid in @("S-1-5-32-544","S-1-5-18")) {
+        $adminOnlySecurity.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new([System.Security.Principal.SecurityIdentifier]::new($adminSid),[System.Security.AccessControl.FileSystemRights]::FullControl,[System.Security.AccessControl.InheritanceFlags]"ContainerInherit, ObjectInherit",[System.Security.AccessControl.PropagationFlags]::None,[System.Security.AccessControl.AccessControlType]::Allow))
+    }
+    # Return the access control list
+    return $adminOnlySecurity
+}
+
+# New-OZODirectoryWithSecurity function
+Function New-OZODirectoryWithSecurity {
+    <#
+        .SYNOPSIS
+        Creates a new folder with an access control list applied as it is created.
+        .DESCRIPTION
+        The New-OZODirectoryWithSecurity function creates a folder that must not exist yet, with Security applied by Windows as the folder is created, so that the folder is never open to other accounts, even for a moment. The parent folder must exist; if it doesn't, the function raises a DirectoryNotFoundException and changes nothing, unless you use CreateParents. If anything (a file, folder or link, even one whose target is gone) already exists at the path, the function raises an IOException and changes nothing, because Windows would return an existing folder without applying Security. If the nearest existing parent folder, or any folder above it, is a junction, symbolic link or other reparse point, the function raises an UnauthorizedAccessException and changes nothing. If the nearest existing parent folder is owned by an account other than Administrators (S-1-5-32-544), SYSTEM (S-1-5-18), TrustedInstaller (which owns C:\, C:\Windows and C:\Program Files) or the account running the function, or its owner can't be read, the function writes a warning naming the folder, its owner and what to do, and still creates the folder. After creating the folder, the function reads its access control list back and checks that it has exactly the explicit entries of Security, is protected from inheritance when Security is, and has the owner that Security names; when Security names no owner, the owner must be Administrators, SYSTEM or the account running the function. If not, another account created or changed the folder in the moment between the check and the creation, and the function raises an UnauthorizedAccessException. It then checks the folder and all its parents for reparse points again, and raises an UnauthorizedAccessException if one appeared. The function returns the new folder. The function runs only on Windows.
+        .PARAMETER LiteralPath
+        Specifies the path of the folder to create. A relative path is resolved against the current PowerShell location, and characters such as [ and ] are taken literally.
+        .PARAMETER Security
+        Specifies the access control list for the folder, such as the output of New-OZOAdminOnlyDirectorySecurity.
+        .PARAMETER CreateParents
+        Also creates any missing parent folders, one level at a time, each with Security and the same checks as the folder itself.
+        .PARAMETER WhatIf
+        Shows what would happen if the function runs. The function creates nothing and returns no output.
+        .PARAMETER Confirm
+        Prompts you for confirmation before creating the folder.
+        .EXAMPLE
+        New-OZODirectoryWithSecurity -LiteralPath "C:\Builds\Staging" -Security (New-OZOAdminOnlyDirectorySecurity)
+        This command, run elevated, creates the Staging folder so that only Administrators and SYSTEM can use it, and returns the folder.
+        .EXAMPLE
+        New-OZODirectoryWithSecurity -LiteralPath "C:\Builds\Staging" -Security (New-OZOAdminOnlyDirectorySecurity) -WhatIf
+        This command shows the folder it would create, and creates nothing.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.IO.DirectoryInfo. This function returns the new folder. It returns no output with WhatIf, or when you decline Confirm.
+        .LINK
+        https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/New-OZODirectoryWithSecurity.md
+        .NOTES
+        The checks can't make an existing parent folder safe: if an account other than Administrators and SYSTEM owns it or can delete what is in it (see Get-OZOAclWriter), that account can later move the new folder away and put its own in its place, so create folders only under parents that other accounts can't change. The function warns only about the owner of the nearest existing parent, not about the permissions of that folder or the owners of the folders above it. The account running the function is accepted as the owner because a folder that it owns is already under its control; when it runs elevated, programs that the same account runs without elevation can still change such a folder. With -WarningAction Stop, the warning stops the function before anything is created; pass it on the call itself, because $WarningPreference set in a script doesn't reach a module's functions. With WhatIf, the owner isn't read and no warning is written. When Security names Administrators as the owner, as the list from New-OZOAdminOnlyDirectorySecurity does, the session must be elevated; otherwise the folder isn't created and the function raises the error.
+    #>
+
+    # Parameters
+    [CmdletBinding(SupportsShouldProcess = $true,ConfirmImpact = "Medium")]
+    [OutputType([System.IO.DirectoryInfo])]
+    Param(
+        [Parameter(Mandatory=$true,HelpMessage="Specifies the path of the folder to create.")][ValidateNotNullOrEmpty()][String]$LiteralPath,
+        [Parameter(Mandatory=$true,HelpMessage="Specifies the access control list for the folder.")][System.Security.AccessControl.DirectorySecurity]$Security,
+        [Parameter(Mandatory=$false,HelpMessage="Also creates missing parent folders, each with the same access control list and the same checks.")][Switch]$CreateParents
+    )
+    # Determine if the session isn't on Windows
+    If ((Test-OZOFilesWindows) -eq $false) {
+        # Not Windows; raise an error
+        $PSCmdlet.ThrowTerminatingError((Get-OZOFilesPlatformError -Name $MyInvocation.MyCommand.Name))
+    }
+    # Try to resolve the path against the PowerShell location
+    Try {
+        [String] $fullPath = (Resolve-OZOFilesLiteralPath -LiteralPath $LiteralPath -ErrorAction Stop)
+        # Success
+    } Catch {
+        # Failure; the path isn't a file-system path, so raise the error
+        $PSCmdlet.ThrowTerminatingError($_)
+    }
+    # Determine if ShouldProcess confirms creating the folder; it doesn't with -WhatIf, or when the caller declines -Confirm
+    If ($PSCmdlet.ShouldProcess($fullPath,"Create the folder with the given access control list")) {
+        # ShouldProcess confirms; try to create the folder and check it
+        Try {
+            # Determine if anything already exists at the path; Windows would return an existing folder without applying Security
+            If ((Test-OZOFilesEntry -LiteralPath $fullPath -ErrorAction Stop) -eq $true) {
+                # Something exists; raise an error and change nothing
+                $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.IO.IOException]::new("'" + $fullPath + "' already exists."),"OZOFilesDirectoryExists",[System.Management.Automation.ErrorCategory]::ResourceExists,$fullPath))
+            }
+            # Nothing exists; collect the missing parent folders, nearest first, stopping at the nearest parent that exists
+            [System.Collections.Generic.List[String]] $createPaths = @()
+            [String] $parentPath = [System.IO.Path]::GetDirectoryName($fullPath)
+            While ([String]::IsNullOrEmpty($parentPath) -eq $false -and (Test-OZOFilesEntry -LiteralPath $parentPath -ErrorAction Stop) -eq $false) {
+                $createPaths.Add($parentPath)
+                $parentPath = [System.IO.Path]::GetDirectoryName($parentPath)
+            }
+            # Determine if no parent exists at all (a drive that doesn't exist), or a parent is missing and CreateParents wasn't specified
+            If ([String]::IsNullOrEmpty($parentPath) -eq $true -or ($createPaths.Count -gt 0 -and $CreateParents -eq $false)) {
+                # Parent is missing; raise an error and change nothing
+                $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.IO.DirectoryNotFoundException]::new("The parent folder of '" + $fullPath + "' doesn't exist; create it first, or use CreateParents."),"OZOFilesParentMissing",[System.Management.Automation.ErrorCategory]::ObjectNotFound,$fullPath))
+            }
+            # Get the first reparse point among the nearest existing parent and the folders above it
+            [String] $linkPath = (Find-OZOFilesPathReparsePoint -LiteralPath $parentPath -ErrorAction Stop)
+            # Determine if there is one; a folder created under a link could be redirected later
+            If ([String]::IsNullOrEmpty($linkPath) -eq $false) {
+                # Parent is a link; raise an error and change nothing
+                $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.UnauthorizedAccessException]::new("'" + $linkPath + "' is a junction, symbolic link or other reparse point, so '" + $fullPath + "' isn't created under it."),"OZOFilesParentIsLink",[System.Management.Automation.ErrorCategory]::SecurityError,$fullPath))
+            }
+            # Set an empty parent owner until it is read
+            [String] $parentOwner = ""
+            # Try to read the owner of the nearest existing parent; an owner can always change its permissions, so another owner could later move the new folder away and put its own in its place
+            Try {
+                $parentOwner = (Get-OZOFilesOwnerSid -LiteralPath $parentPath -ErrorAction Stop)
+                # Success
+            } Catch {
+                # Failure; the owner can't be read, so warn that it isn't known whether the parent is safe; the folder is still created
+                Write-Warning -Message ("The owner of '" + $parentPath + "' can't be read (" + $_.Exception.Message + "), so it isn't known whether another account could later move '" + $fullPath + "' away and put its own folder in its place. Check that Administrators, SYSTEM or TrustedInstaller owns '" + $parentPath + "', or make Administrators the owner.")
+            }
+            # Determine if the owner was read and is none of Administrators, SYSTEM, TrustedInstaller (which owns C:\, Windows and Program Files) and the account running the function
+            If ([String]::IsNullOrEmpty($parentOwner) -eq $false -and @("S-1-5-32-544","S-1-5-18","S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464",[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value) -notcontains $parentOwner) {
+                # Another account owns the parent; get its name for the warning, or only its SID if it can't be translated
+                [String] $ownerName = (Get-OZOFilesAccountName -Sid $parentOwner)
+                # Determine if the SID translated to a name
+                If ($ownerName -ne $parentOwner) {
+                    # Name found; show the name and the SID
+                    $ownerName = ($ownerName + " (" + $parentOwner + ")")
+                }
+                # Warn, naming the parent, its owner and what to do; the folder is still created
+                Write-Warning -Message ("'" + $parentPath + "' is owned by " + $ownerName + ", not by Administrators, SYSTEM, TrustedInstaller or the account running this command, so that account could later move '" + $fullPath + "' away and put its own folder in its place. Create the folder under a parent that only administrators control, or make Administrators the owner of '" + $parentPath + "'.")
+            }
+            # Order the missing parents farthest first, then add the folder itself
+            $createPaths.Reverse()
+            $createPaths.Add($fullPath)
+            # Iterate over the folders to create, one level at a time, so that each is checked before anything is created in it
+            ForEach ($createPath in $createPaths) {
+                # Determine if something appeared at this level since the check; Windows would return it without applying Security
+                If ((Test-OZOFilesEntry -LiteralPath $createPath -ErrorAction Stop) -eq $true) {
+                    # Something appeared; raise an error
+                    $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.IO.IOException]::new("'" + $createPath + "' already exists."),"OZOFilesDirectoryExists",[System.Management.Automation.ErrorCategory]::ResourceExists,$createPath))
+                }
+                # Create the folder with its access control list
+                New-OZOFilesDirectoryWithAcl -LiteralPath $createPath -Security $Security -ErrorAction Stop
+                # Determine if the folder doesn't have exactly the explicit entries, protection and owner of Security; then another account created or changed it first
+                If ((Test-OZOFilesCreatedDirectory -LiteralPath $createPath -Security $Security -ErrorAction Stop) -eq $false) {
+                    # Folder isn't the one this function created; raise an error
+                    $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.UnauthorizedAccessException]::new("'" + $createPath + "' was created or changed by another account while it was being created; its access control list doesn't match."),"OZOFilesDirectoryAclMismatch",[System.Management.Automation.ErrorCategory]::SecurityError,$createPath))
+                }
+            }
+            # Get the first reparse point among the new folder and all its parents, now that they exist
+            $linkPath = (Find-OZOFilesPathReparsePoint -LiteralPath $fullPath -ErrorAction Stop)
+            # Determine if there is one; then the folder or a parent was replaced with a link while it was being created
+            If ([String]::IsNullOrEmpty($linkPath) -eq $false) {
+                # Folder or a parent is now a link; raise an error
+                $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.UnauthorizedAccessException]::new("'" + $linkPath + "' became a junction, symbolic link or other reparse point while '" + $fullPath + "' was being created."),"OZOFilesDirectoryLinked",[System.Management.Automation.ErrorCategory]::SecurityError,$fullPath))
+            }
+            # Folder is the one this function created; return it
+            return (Get-Item -LiteralPath $fullPath -Force -ErrorAction Stop)
+        } Catch {
+            # Failure; raise the original error
+            $PSCmdlet.ThrowTerminatingError((Get-OZOFilesUnwrappedError -ErrorRecord $_ -TargetObject $fullPath))
+        }
+    }
+}
+
 # Set-OZOBase64ToFile function
 Function Set-OZOBase64ToFile {
     <#
@@ -477,7 +1312,7 @@ Function Set-OZOBase64ToFile {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Set-OZOBase64ToFile.md
         .NOTES
-        To check that the folder is writable, the function creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Paths outside the file system (such as HKCU:\ or Variable:\), paths that aren't rooted, \?\ and \.\ device paths, and paths with no folder return False and write nothing. For an alternate data stream (file.txt:stream), PowerShell 7 writes the stream and returns True, while Windows PowerShell 5.1 writes a NotSupportedException error and returns False. Don't run this function elevated against a folder that other users can write to: a link or junction placed there can redirect the write.
+        To check that the folder is writable, the function creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Paths outside the file system (such as HKCU:\ or Variable:\), paths that aren't rooted, \\?\ and \\.\ device paths (with either slash, so //?/ and //./ too), and paths with no folder return False and write nothing. For an alternate data stream (file.txt:stream), PowerShell 7 writes the stream and returns True, while Windows PowerShell 5.1 writes a NotSupportedException error and returns False. Don't run this function elevated against a folder that other users can write to: a link or junction placed there can redirect the write.
     #>
 
     # Parameters
@@ -495,10 +1330,10 @@ Function Set-OZOBase64ToFile {
         [String] $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path,[ref]$fileProvider,[ref]$fileDrive)
         # Determine if ShouldProcess confirms writing the file; it doesn't with -WhatIf, or when the caller declines -Confirm
         If ($PSCmdlet.ShouldProcess($fullPath,"Write the decoded base-64 string")) {
-            # ShouldProcess confirms; get the folder of a file-system path that is rooted and isn't a \\?\ or \\.\ device path
+            # ShouldProcess confirms; get the folder of a file-system path that is rooted and isn't a \\?\ or \\.\ device path, with either separator (.NET turns //?/ and //./ into device paths)
             [String] $Directory = $null
             # Determine if Path is an ordinary file-system path
-            If ($null -ne $fileProvider -and $fileProvider.Name -eq "FileSystem" -and $fullPath -notmatch '^\\\\[?.]\\' -and [System.IO.Path]::IsPathRooted($fullPath) -eq $true) {
+            If ($null -ne $fileProvider -and $fileProvider.Name -eq "FileSystem" -and $fullPath -notmatch '^[\\/]{2}[?.][\\/]' -and [System.IO.Path]::IsPathRooted($fullPath) -eq $true) {
                 # Path is an ordinary file-system path; get its folder
                 $Directory = [System.IO.Path]::GetDirectoryName($fullPath)
             }
@@ -526,6 +1361,73 @@ Function Set-OZOBase64ToFile {
                 return $false
             }
         }
+    }
+}
+
+# Test-OZOAdminOnlyAcl function
+Function Test-OZOAdminOnlyAcl {
+    <#
+        .SYNOPSIS
+        Determines whether an access control list lets only Administrators and SYSTEM in.
+        .DESCRIPTION
+        The Test-OZOAdminOnlyAcl function returns True if the access control list blocks inheritance from the parent folder and every entry in it, explicit or inherited, Allow or Deny, is for Administrators (S-1-5-32-544) or SYSTEM (S-1-5-18); otherwise it returns False. By default it doesn't check the owner, whose implicit rights let it change the list; with RequireAdminOwner, it also returns False unless the owner is Administrators or SYSTEM. A protected list with no entries at all returns True. The function returns one Boolean for each list piped to it. The function runs only on Windows.
+        .PARAMETER AclObject
+        Specifies the access control list to check, such as the output of Get-Acl or New-OZOAdminOnlyDirectorySecurity. You can pipe access control lists to this parameter.
+        .PARAMETER RequireAdminOwner
+        Also requires the owner to be Administrators (S-1-5-32-544) or SYSTEM (S-1-5-18). A list that names no owner returns False.
+        .EXAMPLE
+        Get-Acl -LiteralPath "C:\Builds\Staging" | Test-OZOAdminOnlyAcl
+        This command returns True if only Administrators and SYSTEM have entries in the Staging folder's permissions, and the folder doesn't inherit from its parent.
+        .EXAMPLE
+        Test-OZOAdminOnlyAcl -AclObject (New-OZOAdminOnlyDirectorySecurity)
+        This command returns True.
+        .EXAMPLE
+        Get-Acl -LiteralPath "C:\Builds\Staging" | Test-OZOAdminOnlyAcl -RequireAdminOwner
+        This command returns True only if, in addition, Administrators or SYSTEM owns the Staging folder, so that no other account can change its permissions.
+        .INPUTS
+        System.Security.AccessControl.FileSystemSecurity. You can pipe access control lists to this function.
+        .OUTPUTS
+        System.Boolean. This function returns True if only Administrators and SYSTEM have entries and inheritance is blocked, and otherwise False.
+        .LINK
+        https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Test-OZOAdminOnlyAcl.md
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([Boolean])]
+    Param(
+        [Parameter(Mandatory=$true,ValueFromPipeline=$true,HelpMessage="Specifies the access control list to check.")][System.Security.AccessControl.FileSystemSecurity]$AclObject,
+        [Parameter(Mandatory=$false,HelpMessage="Also requires the owner to be Administrators or SYSTEM.")][Switch]$RequireAdminOwner
+    )
+    # Check the platform once, before any input
+    Begin {
+        # Determine if the session isn't on Windows
+        If ((Test-OZOFilesWindows) -eq $false) {
+            # Not Windows; raise an error
+            $PSCmdlet.ThrowTerminatingError((Get-OZOFilesPlatformError -Name $MyInvocation.MyCommand.Name))
+        }
+    }
+    # Process each access control list from the parameter or the pipeline
+    Process {
+        # Control variable; True unless the list lets someone else in
+        [Boolean] $isAdminOnly = $true
+        # Determine if the list doesn't block inheritance
+        If ($AclObject.AreAccessRulesProtected -eq $false) {
+            # Inheritance isn't blocked; set False
+            $isAdminOnly = $false
+        # ElseIf determine if RequireAdminOwner was specified and the owner is missing or isn't Administrators or SYSTEM
+        } ElseIf ($RequireAdminOwner -eq $true -and @("S-1-5-32-544","S-1-5-18") -notcontains [String]$AclObject.GetOwner([System.Security.Principal.SecurityIdentifier])) {
+            # Owner isn't trusted, and its implicit rights let it change the list; set False
+            $isAdminOnly = $false
+        } Else {
+            # Inheritance is blocked; iterate over the entries, read as SIDs so that no translation can fail
+            ForEach ($accessRule in @($AclObject.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]))) {
+                # Determine if the entry is for an account other than Administrators or SYSTEM; if so, set False and stop
+                If (@("S-1-5-32-544","S-1-5-18") -notcontains $accessRule.IdentityReference.Value) { $isAdminOnly = $false; break }
+            }
+        }
+        # Return the result for this list
+        $isAdminOnly
     }
 }
 
@@ -626,5 +1528,59 @@ Function Test-OZOPath {
     }
 }
 
+# Test-OZOZoneIdentifier function
+Function Test-OZOZoneIdentifier {
+    <#
+        .SYNOPSIS
+        Determines whether a file is marked as downloaded from the internet or another computer.
+        .DESCRIPTION
+        The Test-OZOZoneIdentifier function returns True if the file has a Zone.Identifier alternate data stream (the "Mark of the Web"), which web browsers and other programs add to a file that came from the internet or another computer, and otherwise False. It also returns False if the path doesn't exist or the file can't be read, so treat False as "no mark found", not as proof that the file was made on this computer. The function reads the stream's presence only, not its contents, and changes nothing. It returns one Boolean for each path piped to it. The function runs only on Windows.
+        .PARAMETER LiteralPath
+        Specifies the path of the file to check. Characters such as [ and ] are taken literally. You can pipe paths, or objects with a PSPath property such as the output of Get-ChildItem, to this parameter.
+        .EXAMPLE
+        Test-OZOZoneIdentifier -LiteralPath (Join-Path -Path $env:USERPROFILE -ChildPath "Downloads\example.iso")
+        This command returns True if example.iso in the Downloads folder is marked as downloaded.
+        .EXAMPLE
+        Get-ChildItem -LiteralPath (Join-Path -Path $env:USERPROFILE -ChildPath "Downloads") -File | Where-Object { Test-OZOZoneIdentifier -LiteralPath $_.FullName }
+        This command lists the files in the Downloads folder that are marked as downloaded.
+        .INPUTS
+        System.String. You can pipe a path to this function.
+        .OUTPUTS
+        System.Boolean. This function returns True if the file has a Zone.Identifier stream, and otherwise False.
+        .LINK
+        https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Test-OZOZoneIdentifier.md
+        .NOTES
+        Unblock-File removes the mark. A file copied to a file system without alternate data streams, such as FAT32, loses it. The mark is a hint, not a security check: anyone who can change the file can remove it, so use the result for a warning, never to decide whether to trust a file.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([Boolean])]
+    Param(
+        [Parameter(Mandatory=$true,ValueFromPipeline=$true,ValueFromPipelineByPropertyName=$true,HelpMessage="Specifies the path of the file to check.")][Alias("PSPath")][ValidateNotNullOrEmpty()][String]$LiteralPath
+    )
+    # Check the platform once, before any input
+    Begin {
+        # Determine if the session isn't on Windows
+        If ((Test-OZOFilesWindows) -eq $false) {
+            # Not Windows; raise an error
+            $PSCmdlet.ThrowTerminatingError((Get-OZOFilesPlatformError -Name $MyInvocation.MyCommand.Name))
+        }
+    }
+    # Process each path from the parameter or the pipeline
+    Process {
+        # Try to get the Zone.Identifier stream
+        Try {
+            $null = Get-Item -LiteralPath $LiteralPath -Stream "Zone.Identifier" -Force -ErrorAction Stop
+            # Success; the file has the mark, so return True
+            $true
+        } Catch {
+            # Failure; the file has no mark, doesn't exist or can't be read, so return False
+            Write-Verbose -Message ($LiteralPath + " has no Zone.Identifier stream, or can't be read: " + $_.Exception.Message)
+            $false
+        }
+    }
+}
+
 # Export the public functions
-Export-ModuleMember -Function Get-OZOChildWriteTime,Get-OZODirectorySummary,Get-OZOFileIsLocked,Get-OZOFileToBase64,Set-OZOBase64ToFile,Test-OZOPath
+Export-ModuleMember -Function Get-OZOAclWriter,Get-OZOChildWriteTime,Get-OZODirectorySummary,Get-OZOFileIsLocked,Get-OZOFileToBase64,Get-OZOReparsePoint,New-OZOAdminOnlyDirectorySecurity,New-OZODirectoryWithSecurity,Set-OZOBase64ToFile,Test-OZOAdminOnlyAcl,Test-OZOPath,Test-OZOZoneIdentifier

@@ -1,6 +1,6 @@
 # OZOFiles
 
-OZOFiles is a PowerShell module of file and folder functions: it checks whether a folder is readable or writable, finds the newest or oldest write time in a folder, detects locked files, converts files to and from Base64 text, and summarises a folder tree's size, long paths, problem paths and permissions. It's aimed at administrators and script authors who work with files on Windows.
+OZOFiles is a PowerShell module of file and folder functions: it checks whether a folder is readable or writable, finds the newest or oldest write time in a folder, detects locked files, converts files to and from Base64 text, and summarises a folder tree's size, long paths, problem paths and permissions. It also helps secure folders on Windows: it creates folders that only administrators can use, finds which accounts can change a file or folder, finds junctions and links, and checks whether a file was downloaded. It's aimed at administrators and script authors who work with files on Windows.
 
 - [Prerequisites](#prerequisites)
 - [Installation](#installation)
@@ -65,14 +65,22 @@ To remove the example folder afterwards, run `Remove-Item -LiteralPath (Join-Pat
 
 | Function | Description |
 |----------|-------------|
+| [Get-OZOAclWriter](Documentation/Get-OZOAclWriter.md) | Gets the accounts, other than Administrators and SYSTEM, that the permissions of a file or folder allow to change it. |
 | [Get-OZOChildWriteTime](Documentation/Get-OZOChildWriteTime.md) | Gets the newest or oldest write time of the items in a folder. |
 | [Get-OZODirectorySummary](Documentation/Get-OZODirectorySummary.md) | Gets a summary of a folder and everything under it. |
 | [Get-OZOFileIsLocked](Documentation/Get-OZOFileIsLocked.md) | Determines whether a file is locked, so that it can't be opened for writing. |
 | [Get-OZOFileToBase64](Documentation/Get-OZOFileToBase64.md) | Converts the contents of a file to a Base64 string. |
+| [Get-OZOReparsePoint](Documentation/Get-OZOReparsePoint.md) | Gets the junctions, symbolic links and other reparse points at a path, and optionally above and under it. |
+| [New-OZOAdminOnlyDirectorySecurity](Documentation/New-OZOAdminOnlyDirectorySecurity.md) | Creates an access control list for a folder that only Administrators and SYSTEM can use. |
+| [New-OZODirectoryWithSecurity](Documentation/New-OZODirectoryWithSecurity.md) | Creates a new folder with an access control list applied as it is created. |
 | [Set-OZOBase64ToFile](Documentation/Set-OZOBase64ToFile.md) | Decodes a Base64 string and writes the bytes to a file. |
+| [Test-OZOAdminOnlyAcl](Documentation/Test-OZOAdminOnlyAcl.md) | Determines whether an access control list lets only Administrators and SYSTEM in. |
 | [Test-OZOPath](Documentation/Test-OZOPath.md) | Determines whether a path exists and is readable, or is writable. |
+| [Test-OZOZoneIdentifier](Documentation/Test-OZOZoneIdentifier.md) | Determines whether a file is marked as downloaded from the internet or another computer. |
 
-`Get-OZOFileIsLocked`, `Get-OZOFileToBase64`, `Set-OZOBase64ToFile` and `Test-OZOPath` accept pipeline input, and return one result for each item.
+`Get-OZOAclWriter`, `Get-OZOFileIsLocked`, `Get-OZOFileToBase64`, `Get-OZOReparsePoint`, `Set-OZOBase64ToFile`, `Test-OZOAdminOnlyAcl`, `Test-OZOPath` and `Test-OZOZoneIdentifier` accept pipeline input, and return results for each item.
+
+The six functions added in version 1.3.0 (`Get-OZOAclWriter`, `Get-OZOReparsePoint`, `New-OZOAdminOnlyDirectorySecurity`, `New-OZODirectoryWithSecurity`, `Test-OZOAdminOnlyAcl` and `Test-OZOZoneIdentifier`) run only on Windows, and raise a `PlatformNotSupportedException` on other operating systems. Their path parameter is `LiteralPath`, so `[` and `]` are taken literally.
 
 ## Classes
 
@@ -88,7 +96,7 @@ Some results are wrong or surprising, but are kept unchanged for now because exi
 - [Get-OZOFileIsLocked](Documentation/Get-OZOFileIsLocked.md#known-issues) returns True for a read-only file, and for a file you can't write.
 - [Get-OZODirectorySummary](Documentation/Get-OZODirectorySummary.md#known-issues) and [Get-OZOChildWriteTime](Documentation/Get-OZOChildWriteTime.md#known-issues) skip hidden items. System items that aren't also hidden are counted.
 - [Set-OZOBase64ToFile](Documentation/Set-OZOBase64ToFile.md#known-issues) raises an error for an invalid Base64 string; inside a `try` block, or with `-ErrorAction Stop`, the error stops it rather than returning False. For an alternate data stream (`file.txt:stream`), PowerShell 7 writes the stream and returns True, while Windows PowerShell 5.1 writes an error and returns False.
-- Path parameters treat `[` and `]` as wildcard characters, so a path whose name contains them may not be found.
+- The `Path` parameters of the functions from before version 1.3.0 treat `[` and `]` as wildcard characters, so a path whose name contains them may not be found. The `LiteralPath` parameters of the newer functions take them literally.
 
 ## Logging
 
@@ -133,10 +141,12 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 
 `Set-OZOBase64ToFile` and `Test-OZOPath -Writable` create files. Don't run them in an elevated session against a folder that other users can write to: a link or junction that someone places there can redirect the write to another location.
 
+`New-OZODirectoryWithSecurity` refuses to create a folder under a junction or link, and checks again after creating it, but it can't make an existing parent folder safe. In an elevated session, create folders only under parents that no account other than Administrators and SYSTEM owns or can change (check with `Get-OZOAclWriter`).
+
 ## Acknowledgements
 
 Special thanks to my employer, [Sonic Healthcare USA](https://sonichealthcareusa.com), who supports the growth of my PowerShell skillset and enables me to contribute portions of my work product to the PowerShell community.
 
 The maintainer wrote versions 1.0.0 and 1.1.0.
 
-Version 1.2.0 of this module, including its code changes, tests and documentation, was developed with Claude (Anthropic) through Claude Code, working as a consultant alongside the agents Pshelly (PowerShell code and tests), Contesta (test audit), PaulBlart (security review), Lawra (licensing and privacy review) and Commela (comments and documentation). The consultant and the agents are Claude, run with different instructions. The maintainer directed and reviewed all of this work and remains responsible for it.
+Versions 1.2.0 and 1.3.0 of this module, including their code changes, tests and documentation, were developed with Claude (Anthropic) through Claude Code, working as a consultant alongside the agents Pshelly (PowerShell code and tests), Contesta (test audits), PaulBlart (security reviews), Lawra (licensing and privacy review) and Commela (comments and documentation). The consultant and the agents are all Claude, run with different instructions. The maintainer directed and reviewed all of this work and remains responsible for it.
