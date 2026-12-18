@@ -2,6 +2,11 @@
 
 Last handoff: 2026-12-08 (release closed out)
 
+**Released: v1.3.0** (2026-12-18, PR #4, merge `6af0201`, https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/releases/tag/v1.3.0),
+consolidation Phase 4. **Not yet on the PowerShell Gallery:** the human
+publishes it with OZO-Publish-PowerShell 2.0.1, then the consultant verifies.
+The notes below on v1.2.0 are history.
+
 **Released: v1.2.0** (2026-12-08, merge `308cd58`,
 https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/releases/tag/v1.2.0).
 On the PowerShell Gallery, fully signed (the human published it with

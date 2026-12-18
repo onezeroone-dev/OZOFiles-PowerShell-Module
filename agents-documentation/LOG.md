@@ -2,6 +2,12 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-18 (release v1.3.0, consolidation Phase 4)
+
+- Agents: consultant (merge-release, the human approved the drafts).
+- Squash-merged `development` into `main` (PR #4, merge `6af0201`); release v1.3.0: https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/releases/tag/v1.3.0.
+- `development` rebuilt from `main`. Next: the human publishes to the Gallery with OZO-Publish-PowerShell 2.0.1, then the consultant verifies (`-VerifyOnly` and the Verified-Upgrade check).
+
 ## 2026-12-17 (Pshelly: hollow D9 test fixed; F5 killed)
 
 - Agents: Pshelly. Test only; `OZOFiles/OZOFiles.psm1` not changed.
