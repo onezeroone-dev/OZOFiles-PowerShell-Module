@@ -172,11 +172,12 @@ Describe "Test-OZOPath writability probe (PaulBlart M1)" {
         . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
         $script:Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
     }
-    It "leaves nothing behind when removing the probe would fail" {
+    It "leaves nothing behind without calling Remove-Item, even when Remove-Item would fail (the system deletes the probe when it is closed)" {
         $Folder = New-OZOTestFolder
         Mock -ModuleName OZOFiles -CommandName Remove-Item -MockWith { throw "Remove-Item failed (test)" }
-        $null = Test-OZOPath -Path $Folder.FullName -Writable
+        Test-OZOPath -Path $Folder.FullName -Writable | Should -BeTrue
         @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 0
+        Should -Invoke -ModuleName OZOFiles -CommandName Remove-Item -Times 0 -Exactly
     }
     It "probes the folder it resolved, and leaves nothing in either folder, for 'a[1]' beside 'a1' (held Q5: 'a[1]' matches 'a1')" {
         $Parent = New-OZOTestFolder
@@ -242,5 +243,102 @@ Describe "Test-OZOPath writability probe (PaulBlart M1)" {
         Test-OZOPath -Path $Folder.FullName | Should -BeFalse
         Test-OZOPath -Path $Folder.FullName -Writable | Should -BeTrue
         @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 1
+    }
+}
+
+Describe "Test-OZOPath -LiteralPath (Q5, opt-in in 1.4.0)" {
+    BeforeEach {
+        . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
+    }
+    It "reads an existing folder named 'Lab [1]' with content as readable and writable, and leaves nothing behind" {
+        $Folder = New-Item -ItemType Directory -Path (Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "Lab [1]")
+        Set-Content -LiteralPath (Join-Path -Path $Folder.FullName -ChildPath "a.txt") -Value "a"
+        Test-OZOPath -LiteralPath $Folder.FullName | Should -BeTrue
+        Test-OZOPath -LiteralPath $Folder.FullName -Writable | Should -BeTrue
+        @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 1
+        Should -Invoke -ModuleName OZOFiles -CommandName New-OZOFilesProbeFile -Times 1 -Exactly -ParameterFilter { ([String]$PesterBoundParameters.LiteralPath).StartsWith($Folder.FullName + "\") }
+    }
+    It "tests the file 'x[1].txt' itself, not 'x1.txt', which -Path matches" {
+        $Parent = New-OZOTestFolder
+        $Bracket = Join-Path -Path $Parent.FullName -ChildPath "x[1].txt"
+        $Plain = Join-Path -Path $Parent.FullName -ChildPath "x1.txt"
+        [System.IO.File]::WriteAllBytes($Bracket, [Byte[]]@(1))
+        [System.IO.File]::WriteAllBytes($Plain, [Byte[]]@(1))
+        (Get-Item -LiteralPath $Bracket).IsReadOnly = $true
+        Test-OZOPath -LiteralPath $Bracket | Should -BeTrue
+        Test-OZOPath -LiteralPath $Bracket -Writable | Should -BeFalse
+        # -Path keeps its wildcard reading: "x[1].txt" matches x1.txt, which is writable
+        Test-OZOPath -Path $Bracket -Writable | Should -BeTrue
+    }
+    It "returns False, and probes nothing, for a path that doesn't exist" {
+        $Missing = Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "missing [1]"
+        Test-OZOPath -LiteralPath $Missing | Should -BeFalse
+        Test-OZOPath -LiteralPath $Missing -Writable | Should -BeFalse
+        Should -Invoke -ModuleName OZOFiles -CommandName New-OZOFilesProbeFile -Times 0 -Exactly
+        Test-Path -LiteralPath $Missing | Should -BeFalse
+    }
+    It "keeps escape characters: a WildcardPattern.Escape'd path is a different, missing path" {
+        $Folder = New-Item -ItemType Directory -Path (Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "Lab [1]")
+        Test-OZOPath -LiteralPath ([System.Management.Automation.WildcardPattern]::Escape($Folder.FullName)) -Writable | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 0
+    }
+    It "accepts a TestDrive: (PSDrive) path, and a relative path from the current location" {
+        $Parent = New-OZOTestFolder
+        $Folder = New-Item -ItemType Directory -Path (Join-Path -Path $Parent.FullName -ChildPath "Lab [1]")
+        Test-OZOPath -LiteralPath ("TestDrive:\" + $Parent.Name + "\Lab [1]") -Writable | Should -BeTrue
+        Push-Location -LiteralPath $Parent.FullName
+        Try {
+            Test-OZOPath -LiteralPath "Lab [1]" | Should -BeTrue
+        } Finally {
+            Pop-Location
+        }
+        @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 0
+    }
+    It "tests files as -Path does: opens them without changing them, and creates nothing beside them" {
+        $Folder = New-OZOTestFolder
+        $File = Join-Path -Path $Folder.FullName -ChildPath "keep [1].bin"
+        [System.IO.File]::WriteAllBytes($File, [Byte[]]@(4, 2))
+        Test-OZOPath -LiteralPath $File | Should -BeTrue
+        Test-OZOPath -LiteralPath $File -Writable | Should -BeTrue
+        [System.IO.File]::ReadAllBytes($File) | Should -Be ([Byte[]]@(4, 2))
+        @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 1
+        Should -Invoke -ModuleName OZOFiles -CommandName New-OZOFilesProbeFile -Times 0 -Exactly
+    }
+    It "binds the aliases -PSPath and -LP to LiteralPath" {
+        $Folder = New-Item -ItemType Directory -Path (Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "Lab [1]")
+        Set-Content -LiteralPath (Join-Path -Path $Folder.FullName -ChildPath "a.txt") -Value "a"
+        Test-OZOPath -PSPath $Folder.FullName | Should -BeTrue
+        Test-OZOPath -LP $Folder.FullName | Should -BeTrue
+    }
+}
+
+Describe "Test-OZOPath -Path keeps its wildcard reading (Q5 default, D10)" {
+    BeforeEach {
+        . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
+    }
+    It "reads a WildcardPattern.Escape'd 'Lab [1]' as readable and writable, as OZO-AD-Manage-Delegations calls it" {
+        $Folder = New-Item -ItemType Directory -Path (Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "Lab [1]")
+        Set-Content -LiteralPath (Join-Path -Path $Folder.FullName -ChildPath "a.txt") -Value "a"
+        $Escaped = [System.Management.Automation.WildcardPattern]::Escape($Folder.FullName)
+        Test-OZOPath -Path $Escaped | Should -BeTrue
+        Test-OZOPath -Path $Escaped -Writable -WhatIf:$false -Confirm:$false | Should -BeTrue
+        @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 1
+    }
+    It "still binds a positional path, and piped Get-ChildItem output, to Path (a piped 'Lab [1]' with content isn't readable)" {
+        $Parent = New-OZOTestFolder
+        $Bracket = New-Item -ItemType Directory -Path (Join-Path -Path $Parent.FullName -ChildPath "Lab [1]")
+        Set-Content -LiteralPath (Join-Path -Path $Bracket.FullName -ChildPath "a.txt") -Value "a"
+        $Plain = New-Item -ItemType Directory -Path (Join-Path -Path $Parent.FullName -ChildPath "plain")
+        Set-Content -LiteralPath (Join-Path -Path $Plain.FullName -ChildPath "a.txt") -Value "a"
+        Test-OZOPath $Plain.FullName | Should -BeTrue
+        # Windows PowerShell 5.1 passes a piped item's name, so run from its parent folder
+        Push-Location -LiteralPath $Parent.FullName
+        Try {
+            $Results = @(Get-ChildItem -LiteralPath $Parent.FullName | Sort-Object -Property Name | Test-OZOPath)
+        } Finally {
+            Pop-Location
+        }
+        # "Lab [1]" sorts first; -LiteralPath would read it as readable
+        $Results | Should -Be @($false, $true)
     }
 }

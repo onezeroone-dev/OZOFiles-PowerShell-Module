@@ -89,7 +89,7 @@ Describe "Get-OZOFileIsLocked" {
         $Results[2] | Should -BeTrue
     }
     It "returns one result for each piped Get-ChildItem item (FullName and PSPath aliases)" {
-        $Results = @(Get-ChildItem -LiteralPath $script:Folder.FullName -File | Sort-Object -Property Name | Get-OZOFileIsLocked)
+        $Results = @(Get-ChildItem -LiteralPath $script:Folder.FullName -File | Get-OZOFileIsLocked)
         $Results.Count | Should -Be 2
         $Results[0] | Should -BeFalse
         $Results[1] | Should -BeTrue
@@ -115,5 +115,47 @@ Describe "Get-OZOFileIsLocked held behaviour (Contesta F4)" {
         } Finally {
             $Stream.Dispose()
         }
+    }
+}
+
+Describe "Get-OZOFileIsLocked -LiteralPath (Q5, opt-in in 1.4.0)" {
+    BeforeEach {
+        . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
+        $script:Folder = New-OZOTestFolder
+        # A locked "a[1].txt" beside a free "a1.txt", which -Path "a[1].txt" matches
+        $script:Bracket = Join-Path -Path $script:Folder.FullName -ChildPath "a[1].txt"
+        $script:Plain = Join-Path -Path $script:Folder.FullName -ChildPath "a1.txt"
+        Set-Content -LiteralPath $script:Bracket -Value "held"
+        Set-Content -LiteralPath $script:Plain -Value "free"
+        $script:Stream = [System.IO.File]::Open($script:Bracket, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+    }
+    AfterEach {
+        $script:Stream.Dispose()
+    }
+    It "checks 'a[1].txt' itself with -LiteralPath, and with its alias -LP" {
+        Get-OZOFileIsLocked -LiteralPath $script:Bracket | Should -BeTrue
+        Get-OZOFileIsLocked -LP $script:Bracket | Should -BeTrue
+        # -Path keeps its wildcard reading, and checks a1.txt
+        Get-OZOFileIsLocked -Path $script:Bracket | Should -BeFalse
+    }
+    It "returns one result for each element of a -LiteralPath array, in order" {
+        $Missing = Join-Path -Path $script:Folder.FullName -ChildPath "missing [1].txt"
+        $Results = @(Get-OZOFileIsLocked -LiteralPath @($script:Bracket, $script:Plain, $Missing, $script:Folder.FullName))
+        $Results | Should -Be @($true, $false, $false, $false)
+    }
+    It "accepts a TestDrive: (PSDrive) path with -LiteralPath" {
+        Get-OZOFileIsLocked -LiteralPath ("TestDrive:\" + $script:Folder.Name + "\a[1].txt") | Should -BeTrue
+    }
+    It "still binds -PSPath, and piped Get-ChildItem output, to Path (a piped locked 'a[1].txt' reads as a1.txt)" {
+        (Get-Command -Name Get-OZOFileIsLocked).Parameters["LiteralPath"].Aliases | Should -Not -Contain "PSPath"
+        Get-OZOFileIsLocked -PSPath $script:Bracket | Should -BeFalse
+        Push-Location -LiteralPath $script:Folder.FullName
+        Try {
+            $Results = @(Get-ChildItem -LiteralPath $script:Folder.FullName | Get-OZOFileIsLocked)
+        } Finally {
+            Pop-Location
+        }
+        # Both read as not locked; -LiteralPath would report "a[1].txt" locked
+        $Results | Should -Be @($false, $false)
     }
 }

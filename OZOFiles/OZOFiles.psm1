@@ -23,28 +23,59 @@ Class OZODirectorySummary {
     [System.Collections.Generic.List[System.IO.FileSystemInfo]] $problemPaths = @()
     # PROPERTIES: String Lists
     [System.Collections.Generic.List[String]] $objectSIDs = @()
-    # METHODS: Constructor method
+    # METHODS: Constructor method; Path is read as Get-Item -Path reads it, and hidden items are skipped
     OZODirectorySummary($LongLength,$Path) {
+        # Summarise the path
+        $this.Initialize($LongLength,$Path,$false,$false)
+    }
+    # METHODS: Constructor method; with LiteralPath, Path is taken literally, and with Force, hidden and system items are included, and Path may itself be hidden
+    OZODirectorySummary($LongLength,$Path,[Boolean]$LiteralPath,[Boolean]$Force) {
+        # Summarise the path
+        $this.Initialize($LongLength,$Path,$LiteralPath,$Force)
+    }
+    # METHODS: Initialize method
+    Hidden [Void] Initialize($LongLength,$Path,[Boolean]$LiteralPath,[Boolean]$Force) {
         # Set properties
-        $this.longLength = $longLength
+        $this.longLength = $LongLength
         $this.Path       = $Path
-        # Determine if the path exists and is readable
-        If ($this.ValidateEnvironment() -eq $true) {
+        # Determine if the path exists and is readable; with Force, a hidden path counts as found
+        If ($this.ValidateEnvironment($LiteralPath,$Force) -eq $true) {
             # Path exists and is readable; get the directory summary
-            $this.GetDirectorySummary()
+            $this.GetDirectorySummary($Force)
         } Else {
             # Path does not exist or is not readable; set Validates to False
             $this.Validates = $false
         }
     }
-    # METHODS: ValidateEnvironment method
+    # METHODS: ValidateEnvironment method, reading Path as Get-Item -Path reads it
     Hidden [Boolean] ValidateEnvironment() {
+        # Validate with Path read as a wildcard pattern
+        return $this.ValidateEnvironment($false)
+    }
+    # METHODS: ValidateEnvironment method, skipping a hidden path
+    Hidden [Boolean] ValidateEnvironment([Boolean]$LiteralPath) {
+        # Validate without Force, so a hidden path isn't found
+        return $this.ValidateEnvironment($LiteralPath,$false)
+    }
+    # METHODS: ValidateEnvironment method; with Force, a hidden path is found, as Get-Item -Force finds it
+    Hidden [Boolean] ValidateEnvironment([Boolean]$LiteralPath,[Boolean]$Force) {
         # Control variable
         [Boolean] $Return = $true
-        # Determine if the path exists and is readable; an empty folder is readable, and the check writes nothing
-        If ((Test-OZOFilesReadable -Path $this.Path) -eq $true) {
+        # Determine if LiteralPath was specified
+        If ($LiteralPath -eq $true) {
+            # LiteralPath was specified; determine if the path exists and is readable, taking it literally
+            If ((Test-OZOFilesReadable -LiteralPath $this.Path -Force:$Force) -eq $true) {
+                # Path exists and is readable; store its full path
+                $this.Path = (Get-Item -LiteralPath $this.Path -Force:$Force).FullName
+            } Else {
+                # Path does not exist or is not readable; log an error and set return
+                Write-OZOProvider -Message ($this.Path + " does not exist or is not readable.") -Level "Error"
+                $Return = $false
+            }
+        # ElseIf determine if the path exists and is readable; an empty folder is readable, and the check writes nothing
+        } ElseIf ((Test-OZOFilesReadable -Path $this.Path -Force:$Force) -eq $true) {
             # Path exists and is readable; store its full path
-            $this.Path = (Get-Item -Path $this.Path).FullName
+            $this.Path = (Get-Item -Path $this.Path -Force:$Force).FullName
         } Else {
             # Path does not exist or is not readable; log an error and set return
             Write-OZOProvider -Message ($this.Path + " does not exist or is not readable.") -Level "Error"
@@ -53,22 +84,27 @@ Class OZODirectorySummary {
         # Return
         return $Return
     }
-    # METHODS: GetDirectorySummary method
+    # METHODS: GetDirectorySummary method, skipping hidden items
     Hidden [Void] GetDirectorySummary() {
+        # Summarise without hidden items
+        $this.GetDirectorySummary($false)
+    }
+    # METHODS: GetDirectorySummary method
+    Hidden [Void] GetDirectorySummary([Boolean]$Force) {
         # Start newestChildWriteTime at the last write time of the path itself
-        $this.newestChildWriteTime = (Get-Item -LiteralPath $this.Path).LastWriteTime
+        $this.newestChildWriteTime = (Get-Item -LiteralPath $this.Path -Force:$Force).LastWriteTime
         # Iterate over the SIDs in the access rules of the path, including inherited rules; read as SIDs, since translating fails for identities such as ALL APPLICATION PACKAGES
-        ForEach ($identityReference in @((Get-Item -LiteralPath $this.Path | Get-Acl).GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference })) {
+        ForEach ($identityReference in @((Get-Item -LiteralPath $this.Path -Force:$Force | Get-Acl).GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference })) {
             # Get the SID string
             [String] $sid = $identityReference.Value
             # Determine if objectSIDs lacks this SID; if so, add it
             If ($this.objectSIDs -NotContains $sid) { $this.objectSIDs.Add($sid) }
         }
-        # Iterate over the children of the path, recursively
-        ForEach ($childItem in (Get-ChildItem -LiteralPath $this.Path -Recurse)) {
-            # Try to get the item
+        # Iterate over the children of the path, recursively, including hidden and system items with Force (links are listed but never entered)
+        ForEach ($childItem in (Get-ChildItem -LiteralPath $this.Path -Recurse -Force:$Force)) {
+            # Try to get the item; with Force, so that a hidden item isn't reported as a problem path
             Try {
-                $null = Get-Item -LiteralPath $childItem.FullName -ErrorAction Stop
+                $null = Get-Item -LiteralPath $childItem.FullName -Force:$Force -ErrorAction Stop
                 # Success; iterate over the SIDs in this item's explicit access rules, read as SIDs so no translation can fail
                 ForEach ($identityReference in @(($childItem | Get-Acl).GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference })) {
                     # Get the SID string
@@ -102,9 +138,13 @@ Function Test-OZOFilesReadable {
         .SYNOPSIS
         Determines whether a path exists and can be read.
         .DESCRIPTION
-        The Test-OZOFilesReadable function returns True if a path exists and can be read, and otherwise False. A folder is readable when its contents can be listed, even if it's empty; a file is readable when it can be opened for reading. The check writes nothing. Path is resolved as Get-Item -Path resolves it, so a path that matches more than one item returns False. The function isn't exported.
+        The Test-OZOFilesReadable function returns True if a path exists and can be read, and otherwise False. A folder is readable when its contents can be listed, even if it's empty; a file is readable when it can be opened for reading. The check writes nothing. Path is resolved as Get-Item -Path resolves it, so a path that matches more than one item returns False; LiteralPath is taken literally. A hidden path returns False unless Force is used. The function isn't exported.
         .PARAMETER Path
-        Specifies the path to test.
+        Specifies the path to test. Characters such as [ and ] are wildcard characters.
+        .PARAMETER LiteralPath
+        Specifies the path to test. Characters such as [ and ] are taken literally.
+        .PARAMETER Force
+        Finds the path even if it is hidden, as Get-Item -Force does.
         .INPUTS
         None. You can't pipe objects to this function.
         .OUTPUTS
@@ -112,14 +152,25 @@ Function Test-OZOFilesReadable {
     #>
 
     # Parameters
-    [CmdletBinding()]
+    [CmdletBinding(DefaultParameterSetName="Path")]
     [OutputType([Boolean])]
     Param(
-        [Parameter(Mandatory=$true)][String]$Path
+        [Parameter(Mandatory=$true,ParameterSetName="Path")][String]$Path,
+        [Parameter(Mandatory=$true,ParameterSetName="LiteralPath")][String]$LiteralPath,
+        [Parameter(Mandatory=$false)][Switch]$Force
     )
+    # Determine if LiteralPath was specified; if so, use it in messages
+    If ($PSCmdlet.ParameterSetName -eq "LiteralPath") { $Path = $LiteralPath }
     # Try to get the item and read it
     Try {
-        $Item = Get-Item -Path $Path -ErrorAction Stop
+        # Determine if LiteralPath was specified
+        If ($PSCmdlet.ParameterSetName -eq "LiteralPath") {
+            # LiteralPath was specified; get the item, taking the path literally, and finding a hidden item with Force
+            $Item = Get-Item -LiteralPath $LiteralPath -Force:$Force -ErrorAction Stop
+        } Else {
+            # Path was specified; get the item, reading wildcard characters, and finding a hidden item with Force
+            $Item = Get-Item -Path $Path -Force:$Force -ErrorAction Stop
+        }
         # Determine if the item is a folder
         If ($Item -is [System.IO.DirectoryInfo]) {
             # Item is a folder; list its contents and return True
@@ -834,11 +885,15 @@ Function Get-OZOChildWriteTime {
         .SYNOPSIS
         Gets the newest or oldest write time of the items in a folder.
         .DESCRIPTION
-        The Get-OZOChildWriteTime function returns the newest last write time of the files and subfolders in a folder, searching all its subfolders, or the oldest when you use the Oldest parameter. The folder's own write time isn't included, and hidden items are skipped. If the path doesn't exist, can't be read, or has no items that aren't hidden, the function returns 1970-01-01 00:00:00, with or without Oldest.
+        The Get-OZOChildWriteTime function returns the newest last write time of the files and subfolders in a folder, searching all its subfolders, or the oldest when you use the Oldest parameter. The folder's own write time isn't included, and hidden items are skipped unless you use the Force parameter; with Force, the folder may itself be hidden. If the path doesn't exist, can't be read, or has no items that aren't hidden, the function returns 1970-01-01 00:00:00, with or without Oldest.
         .PARAMETER Oldest
         Returns the oldest write time instead of the newest.
         .PARAMETER Path
-        Specifies the folder to inspect. The default is the current location.
+        Specifies the folder to inspect. The default is the current location. Characters such as [ and ] are wildcard characters.
+        .PARAMETER LiteralPath
+        Specifies the folder to inspect. Characters such as [ and ] are taken literally. The alias is PSPath.
+        .PARAMETER Force
+        Includes hidden and system items under the folder, and accepts a hidden folder as the path, as Get-Item -Force does. Without it, hidden items are skipped, and a hidden folder given as the path is treated as one that doesn't exist.
         .PARAMETER WhatIf
         Shows what would happen if the function runs. The function changes nothing, so this parameter has no effect; it's kept so that scripts written for earlier versions keep working.
         .PARAMETER Confirm
@@ -849,6 +904,9 @@ Function Get-OZOChildWriteTime {
         .EXAMPLE
         Get-OZOChildWriteTime -Path $PSHOME -Oldest
         This command gets the oldest write time of the files and folders in the PowerShell installation folder.
+        .EXAMPLE
+        Get-OZOChildWriteTime -LiteralPath (Join-Path -Path $env:TEMP -ChildPath "Lab [1]") -Force
+        This command gets the newest write time of the items in the folder named Lab [1], including hidden and system items.
         .INPUTS
         None. You can't pipe objects to this function.
         .OUTPUTS
@@ -856,24 +914,33 @@ Function Get-OZOChildWriteTime {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Get-OZOChildWriteTime.md
         .NOTES
-        Folders under Path that can't be read are written to the error stream and skipped. Characters such as [ and ] in Path are treated as wildcard characters.
+        Folders under the folder that can't be read are written to the error stream and skipped. Characters such as [ and ] in Path are treated as wildcard characters; use LiteralPath to take them literally.
     #>
 
     # Parameters
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Read-only function; SupportsShouldProcess is kept only so that callers passing -WhatIf or -Confirm, which version 1.1.0 accepted, keep working.')]
-    [CmdLetBinding(SupportsShouldProcess = $true)]
+    [CmdLetBinding(SupportsShouldProcess = $true,DefaultParameterSetName="Path")]
     [OutputType([DateTime])]
     Param(
         [Parameter(Mandatory=$false,HelpMessage="Returns the oldest write time instead of the newest.")][Switch]$Oldest,
-        [Parameter(Mandatory=$false,HelpMessage="Specifies the folder to inspect. The default is the current location.")][String]$Path = (Get-Location)
+        [Parameter(Mandatory=$false,Position=0,ParameterSetName="Path",HelpMessage="Specifies the folder to inspect. The default is the current location.")][String]$Path = (Get-Location),
+        [Parameter(Mandatory=$true,ParameterSetName="LiteralPath",HelpMessage="Specifies the folder to inspect, taken literally.")][Alias("PSPath","LP")][String]$LiteralPath,
+        [Parameter(Mandatory=$false,HelpMessage="Includes hidden and system items under the folder.")][Switch]$Force
     )
     # Set starting values: 1970-01-01 for the newest write time, and now for the oldest
     [DateTime] $newestChildWriteTime = (Get-Date -Year 1970 -Month 01 -Day 01 -Hour 00 -Minute 00 -Second 00)
     [DateTime] $oldestChildWriteTime = (Get-Date)
     # Declare the children of the path, recursively
     [Object[]] $childItems = @()
-    # Determine if the path exists and is readable; if so, get its children
-    If ((Test-OZOPath -Path $Path) -eq $true) { $childItems = @(Get-ChildItem -Recurse -Path $Path) }
+    # Determine if LiteralPath was specified
+    If ($PSCmdlet.ParameterSetName -eq "LiteralPath") {
+        # LiteralPath was specified; determine if the path exists and is readable, taking it literally (with Force, also when the path itself is hidden); if so, get its children, with hidden and system items if Force was specified
+        If ((Test-OZOPath -LiteralPath $LiteralPath) -eq $true -or ($Force -eq $true -and (Test-OZOFilesReadable -LiteralPath $LiteralPath -Force) -eq $true)) { $childItems = @(Get-ChildItem -Recurse -LiteralPath $LiteralPath -Force:$Force) }
+    # ElseIf determine if the path exists and is readable (with Force, also when the path itself is hidden); if so, get its children, with hidden and system items if Force was specified
+    } ElseIf ((Test-OZOPath -Path $Path) -eq $true -or ($Force -eq $true -and (Test-OZOFilesReadable -Path $Path -Force) -eq $true)) {
+        # Path exists and is readable; get its children
+        $childItems = @(Get-ChildItem -Recurse -Path $Path -Force:$Force)
+    }
     # Determine if the path has children; an empty folder, or one with only hidden items, returns 1970-01-01 (Test-OZOPath calls an empty folder readable since 1.4.0)
     If ($childItems.Count -gt 0) {
         # Path has children; iterate over them
@@ -909,17 +976,24 @@ Function Get-OZODirectorySummary {
         .SYNOPSIS
         Gets a summary of a folder and everything under it.
         .DESCRIPTION
-        The Get-OZODirectorySummary function returns an OZODirectorySummary object that summarises a folder and everything under it: the total size of its files in bytes, the newest last write time, the items whose full path has at least LongLength characters, the items that couldn't be read, and the security identifiers (SIDs) in the access rules of the folder and in the explicit (not inherited) access rules of the items under it. Hidden items are skipped. Check the object's Validates property first: if it is False, the path doesn't exist or can't be read, an Error event naming the path was written to the event log, and the other properties keep their default values.
+        The Get-OZODirectorySummary function returns an OZODirectorySummary object that summarises a folder and everything under it: the total size of its files in bytes, the newest last write time, the items whose full path has at least LongLength characters, the items that couldn't be read, and the security identifiers (SIDs) in the access rules of the folder and in the explicit (not inherited) access rules of the items under it. Hidden items are skipped unless you use the Force parameter; with Force, the folder may itself be hidden. Check the object's Validates property first: if it is False, the path doesn't exist or can't be read, an Error event naming the path was written to the event log, and the other properties keep their default values.
         .PARAMETER LongLength
         Specifies the number of characters from which a full path counts as long. The default is 256.
         .PARAMETER Path
-        Specifies the folder to summarise.
+        Specifies the folder to summarise. Characters such as [ and ] are wildcard characters.
+        .PARAMETER LiteralPath
+        Specifies the folder to summarise. Characters such as [ and ] are taken literally. The alias is PSPath.
+        .PARAMETER Force
+        Includes hidden and system items under the folder, and accepts a hidden folder as the path, as Get-Item -Force does. Without it, hidden items are skipped, and a hidden folder given as the path is treated as one that doesn't exist.
         .EXAMPLE
         Get-OZODirectorySummary -Path (Join-Path -Path $env:TEMP -ChildPath "OZOFiles-Docs-Example")
         This command summarises the OZOFiles-Docs-Example folder in the temporary folder, and everything under it.
         .EXAMPLE
         (Get-OZODirectorySummary -Path (Join-Path -Path $env:TEMP -ChildPath "OZOFiles-Docs-Example") -LongLength 80).longPaths | Select-Object -ExpandProperty FullName
         This command lists the items under the OZOFiles-Docs-Example folder whose full path has 80 characters or more.
+        .EXAMPLE
+        Get-OZODirectorySummary -LiteralPath (Join-Path -Path $env:TEMP -ChildPath "Lab [1]") -Force
+        This command summarises the folder named Lab [1] in the temporary folder, including hidden and system items.
         .INPUTS
         None. You can't pipe objects to this function.
         .OUTPUTS
@@ -927,16 +1001,24 @@ Function Get-OZODirectorySummary {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Get-OZODirectorySummary.md
         .NOTES
-        When the path doesn't exist or can't be read, an Error event that contains the path is written through OZOLogger: to the One Zero One provider when it is available, and otherwise to the Microsoft-Windows-PowerShell provider with event ID 4100. Folders under Path that can't be listed are written to the error stream and skipped. Characters such as [ and ] in Path are treated as wildcard characters.
+        When the path doesn't exist or can't be read, an Error event that contains the path is written through OZOLogger: to the One Zero One provider when it is available, and otherwise to the Microsoft-Windows-PowerShell provider with event ID 4100. Folders under the folder that can't be listed are written to the error stream and skipped. Characters such as [ and ] in Path are treated as wildcard characters; use LiteralPath to take them literally.
     #>
 
     # Parameters
-    [CmdLetBinding()] Param (
-        [Parameter(Mandatory=$false,HelpMessage="Specifies the number of characters from which a full path counts as long. The default is 256.")][Int32]$LongLength = 256,
-        [Parameter(Mandatory=$true,HelpMessage="Specifies the folder to summarise.")][String]$Path
+    [CmdLetBinding(DefaultParameterSetName="Path")] Param (
+        [Parameter(Mandatory=$false,Position=0,HelpMessage="Specifies the number of characters from which a full path counts as long. The default is 256.")][Int32]$LongLength = 256,
+        [Parameter(Mandatory=$true,Position=1,ParameterSetName="Path",HelpMessage="Specifies the folder to summarise.")][String]$Path,
+        [Parameter(Mandatory=$true,ParameterSetName="LiteralPath",HelpMessage="Specifies the folder to summarise, taken literally.")][Alias("PSPath","LP")][String]$LiteralPath,
+        [Parameter(Mandatory=$false,HelpMessage="Includes hidden and system items under the folder.")][Switch]$Force
     )
-    # Create an OZODirectorySummary object and return it
-    return [OZODirectorySummary]::new($LongLength,$Path)
+    # Determine if LiteralPath was specified
+    If ($PSCmdlet.ParameterSetName -eq "LiteralPath") {
+        # LiteralPath was specified; create an OZODirectorySummary object that takes the path literally, and return it
+        return [OZODirectorySummary]::new($LongLength,$LiteralPath,$true,[Boolean]$Force)
+    } Else {
+        # Path was specified; create an OZODirectorySummary object and return it
+        return [OZODirectorySummary]::new($LongLength,$Path,$false,[Boolean]$Force)
+    }
 }
 
 # Get-OZOFileIsLocked function
@@ -947,13 +1029,18 @@ Function Get-OZOFileIsLocked {
         .DESCRIPTION
         The Get-OZOFileIsLocked function tries to open each file for writing, closes it straight away, and returns True if the file can't be opened, which usually means that another process has it open. It returns False when the file opens, for a folder, and for a path that doesn't exist or whose item can't be read. A read-only file, or a file that you don't have permission to write, also returns True. The function returns one Boolean for each path, in order, whether the paths come from the Path parameter or the pipeline.
         .PARAMETER Path
-        Specifies the paths of the files to check. You can pipe strings, or file objects such as the output of Get-ChildItem, to this parameter.
+        Specifies the paths of the files to check. Characters such as [ and ] are wildcard characters. You can pipe strings, or file objects such as the output of Get-ChildItem, to this parameter.
+        .PARAMETER LiteralPath
+        Specifies the paths of the files to check. Characters such as [ and ] are taken literally. The alias is LP. You can't pipe objects to this parameter.
         .EXAMPLE
         Get-OZOFileIsLocked -Path (Join-Path -Path $env:TEMP -ChildPath "example.txt")
         This command returns True if example.txt in the temporary folder can't be opened for writing, for example because another process has it open, and otherwise False.
         .EXAMPLE
         Get-ChildItem -Path $env:TEMP -File | Get-OZOFileIsLocked
         This command returns one Boolean for each file in the temporary folder, in the order that Get-ChildItem lists them.
+        .EXAMPLE
+        Get-OZOFileIsLocked -LiteralPath (Join-Path -Path $env:TEMP -ChildPath "report [1].txt")
+        This command checks the file named report [1].txt in the temporary folder.
         .INPUTS
         System.String[]. You can pipe paths to this function.
         .INPUTS
@@ -963,22 +1050,32 @@ Function Get-OZOFileIsLocked {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Get-OZOFileIsLocked.md
         .NOTES
-        Characters such as [ and ] in Path are treated as wildcard characters.
+        Characters such as [ and ] in Path are treated as wildcard characters; use LiteralPath to take them literally. Objects piped to the function bind to Path, as in earlier versions.
     #>
 
     # Parameters
-    [CmdletBinding()]
+    [CmdletBinding(DefaultParameterSetName="Path")]
     [OutputType([Boolean])]
     Param(
-        [Parameter(Mandatory=$true,ValueFromPipeline=$true,ValueFromPipelineByPropertyName=$true,HelpMessage="Specifies the paths of the files to check. You can pipe strings, or file objects such as the output of Get-ChildItem, to this parameter.")][Alias("FullName","PSPath")][String[]]$Path
+        [Parameter(Mandatory=$true,Position=0,ParameterSetName="Path",ValueFromPipeline=$true,ValueFromPipelineByPropertyName=$true,HelpMessage="Specifies the paths of the files to check. You can pipe strings, or file objects such as the output of Get-ChildItem, to this parameter.")][Alias("FullName","PSPath")][String[]]$Path,
+        [Parameter(Mandatory=$true,ParameterSetName="LiteralPath",HelpMessage="Specifies the paths of the files to check, taken literally.")][Alias("LP")][String[]]$LiteralPath
     )
     # Process each path from the parameter or the pipeline
     Process {
+        # Determine if LiteralPath was specified; if so, check its paths
+        If ($PSCmdlet.ParameterSetName -eq "LiteralPath") { $Path = $LiteralPath }
         # Iterate over the paths; return one result for each
         ForEach ($pathElement in $Path) {
             # Try to get the item
             Try {
-                $Item = (Get-Item -Path $pathElement -ErrorAction Stop)
+                # Determine if LiteralPath was specified
+                If ($PSCmdlet.ParameterSetName -eq "LiteralPath") {
+                    # LiteralPath was specified; get the item, taking the path literally
+                    $Item = (Get-Item -LiteralPath $pathElement -ErrorAction Stop)
+                } Else {
+                    # Path was specified; get the item, reading wildcard characters
+                    $Item = (Get-Item -Path $pathElement -ErrorAction Stop)
+                }
                 # Success; determine if the item is a file
                 If ($Item.PSIsContainer -eq $false) {
                     # Item is a file; try to open it for writing
@@ -1012,7 +1109,9 @@ Function Get-OZOFileToBase64 {
         .DESCRIPTION
         The Get-OZOFileToBase64 function reads a file and returns its contents as a Base64 string. If the path doesn't exist, is a folder, matches more than one item, or names a file that can't be read, the function returns the string "File not found" instead, which isn't valid Base64. An empty file returns an empty string. The function returns one string for each path piped to it.
         .PARAMETER Path
-        Specifies the path of the file to convert. You can pipe a path to this parameter.
+        Specifies the path of the file to convert. Characters such as [ and ] are wildcard characters. You can pipe a path to this parameter.
+        .PARAMETER LiteralPath
+        Specifies the path of the file to convert. Characters such as [ and ] are taken literally. The alias is PSPath. You can't pipe objects to this parameter.
         .PARAMETER WhatIf
         Shows what would happen if the function runs. The function changes nothing, so this parameter has no effect; it's kept so that scripts written for earlier versions keep working.
         .PARAMETER Confirm
@@ -1023,6 +1122,9 @@ Function Get-OZOFileToBase64 {
         .EXAMPLE
         "C:\Windows\win.ini", "C:\NoSuchFile.txt" | Get-OZOFileToBase64
         This command returns a Base64 string for win.ini, and then "File not found" for the file that doesn't exist.
+        .EXAMPLE
+        Get-OZOFileToBase64 -LiteralPath (Join-Path -Path $env:TEMP -ChildPath "report [1].txt")
+        This command returns the contents of the file named report [1].txt in the temporary folder as a Base64 string.
         .INPUTS
         System.String. You can pipe a path to this function.
         .OUTPUTS
@@ -1030,23 +1132,33 @@ Function Get-OZOFileToBase64 {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Get-OZOFileToBase64.md
         .NOTES
-        The whole file is read into memory. Characters such as [ and ] in Path are treated as wildcard characters.
+        The whole file is read into memory. Characters such as [ and ] in Path are treated as wildcard characters; use LiteralPath to take them literally.
     #>
 
     # Parameters
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Read-only function; SupportsShouldProcess is kept only so that callers passing -WhatIf or -Confirm, which version 1.1.0 accepted, keep working.')]
-    [CmdLetBinding(SupportsShouldProcess = $true)]
+    [CmdLetBinding(SupportsShouldProcess = $true,DefaultParameterSetName="Path")]
     [OutputType([String])]
     Param(
-        [Parameter(Mandatory=$true,HelpMessage="Specifies the path of the file to convert. You can pipe a path to this parameter.",ValueFromPipeline=$true)][String]$Path
+        [Parameter(Mandatory=$true,Position=0,ParameterSetName="Path",HelpMessage="Specifies the path of the file to convert. You can pipe a path to this parameter.",ValueFromPipeline=$true)][String]$Path,
+        [Parameter(Mandatory=$true,ParameterSetName="LiteralPath",HelpMessage="Specifies the path of the file to convert, taken literally.")][Alias("PSPath","LP")][String]$LiteralPath
     )
     # Process each path from the parameter or the pipeline
     Process {
         # Control variable; "File not found" unless the file is read
         [String] $Result = "File not found"
+        # Determine if LiteralPath was specified; if so, use it in messages
+        If ($PSCmdlet.ParameterSetName -eq "LiteralPath") { $Path = $LiteralPath }
         # Try to get the item and read it
         Try {
-            $Item = Get-Item -Path $Path -ErrorAction Stop
+            # Determine if LiteralPath was specified
+            If ($PSCmdlet.ParameterSetName -eq "LiteralPath") {
+                # LiteralPath was specified; get the item, taking the path literally
+                $Item = Get-Item -LiteralPath $LiteralPath -ErrorAction Stop
+            } Else {
+                # Path was specified; get the item, reading wildcard characters
+                $Item = Get-Item -Path $Path -ErrorAction Stop
+            }
             # Determine if the item is a single file
             If ($Item -is [System.IO.FileInfo]) {
                 # Item is a file; convert it to Base64, reading it by its file-system path because .NET doesn't know PowerShell drives or locations
@@ -1336,7 +1448,9 @@ Function Set-OZOBase64ToFile {
         .PARAMETER Base64
         Specifies the Base64 string to decode. You can pipe a string to this parameter.
         .PARAMETER Path
-        Specifies the path of the file to write. An existing file is replaced.
+        Specifies the path of the file to write. An existing file is replaced. Characters such as [ and ] are taken literally (this parameter has never read wildcard characters).
+        .PARAMETER LiteralPath
+        Specifies the path of the file to write, exactly as Path does. It's provided so that you can use LiteralPath with every OZOFiles function. The alias is PSPath.
         .PARAMETER WhatIf
         Shows what would happen if the function runs. The function doesn't check the folder or write the file, and returns no output.
         .PARAMETER Confirm
@@ -1358,14 +1472,17 @@ Function Set-OZOBase64ToFile {
     #>
 
     # Parameters
-    [CmdLetBinding(SupportsShouldProcess = $true)]
+    [CmdLetBinding(SupportsShouldProcess = $true,DefaultParameterSetName="Path")]
     [OutputType([Boolean])]
     Param(
-        [Parameter(Mandatory=$true,HelpMessage="Specifies the Base64 string to decode. You can pipe a string to this parameter.",ValueFromPipeline=$true)][String]$Base64,
-        [Parameter(Mandatory=$true,HelpMessage="Specifies the path of the file to write. An existing file is replaced.")][String]$Path
+        [Parameter(Mandatory=$true,Position=0,HelpMessage="Specifies the Base64 string to decode. You can pipe a string to this parameter.",ValueFromPipeline=$true)][String]$Base64,
+        [Parameter(Mandatory=$true,Position=1,ParameterSetName="Path",HelpMessage="Specifies the path of the file to write. An existing file is replaced.")][String]$Path,
+        [Parameter(Mandatory=$true,ParameterSetName="LiteralPath",HelpMessage="Specifies the path of the file to write, exactly as Path does.")][Alias("PSPath","LP")][String]$LiteralPath
     )
     # Process each string from the parameter or the pipeline
     Process {
+        # Determine if LiteralPath was specified; if so, write to it (Path is read literally too)
+        If ($PSCmdlet.ParameterSetName -eq "LiteralPath") { $Path = $LiteralPath }
         # Resolve Path against the PowerShell location, not the process's working directory, and get the provider it belongs to
         $fileProvider = $null
         $fileDrive    = $null
@@ -1483,7 +1600,9 @@ Function Test-OZOPath {
         .DESCRIPTION
         The Test-OZOPath function returns True if a path exists and is readable, and otherwise False. With the Writable parameter, it returns True if the path is writable instead. For a folder, readable means that its contents can be listed, even if it's empty; writable means that a temporary file could be created in it, which the system deletes as soon as it is closed. For a file, readable means that it can be opened for reading, and writable that it can be opened for writing (so a read-only file is readable but not writable); the function opens the file and closes it at once, without reading or writing anything. The function returns one Boolean for each path piped to it.
         .PARAMETER Path
-        Specifies the path to test. You can pipe a path to this parameter.
+        Specifies the path to test. Characters such as [ and ] are wildcard characters. You can pipe a path to this parameter.
+        .PARAMETER LiteralPath
+        Specifies the path to test. Characters such as [ and ] are taken literally. The alias is PSPath. You can't pipe objects to this parameter.
         .PARAMETER Writable
         Tests whether the path is writable, instead of whether it is readable.
         .PARAMETER WhatIf
@@ -1496,6 +1615,9 @@ Function Test-OZOPath {
         .EXAMPLE
         Test-OZOPath -Path "C:\NoSuchFolder"
         This command returns False, because the folder doesn't exist.
+        .EXAMPLE
+        Test-OZOPath -LiteralPath (Join-Path -Path $env:TEMP -ChildPath "Lab [1]") -Writable
+        This command returns True if a file can be created in the folder named Lab [1] in the temporary folder.
         .INPUTS
         System.String. You can pipe a path to this function.
         .OUTPUTS
@@ -1503,19 +1625,23 @@ Function Test-OZOPath {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Test-OZOPath.md
         .NOTES
-        Testing a folder with Writable creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Don't run it elevated against a folder that other users can write to: a link or junction placed there can redirect the file. Characters such as [ and ] in Path are treated as wildcard characters.
+        Testing a folder with Writable creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Don't run it elevated against a folder that other users can write to: a link or junction placed there can redirect the file. Characters such as [ and ] in Path are treated as wildcard characters; use LiteralPath to take them literally, or escape them with [WildcardPattern]::Escape.
     #>
 
     # Parameters
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'SupportsShouldProcess is kept so that callers passing -WhatIf or -Confirm, which version 1.1.0 accepted, keep working; the writability probe honours -Confirm through New-OZOFilesProbeFile, and runs under -WhatIf because it leaves nothing behind.')]
-    [CmdLetBinding(SupportsShouldProcess = $true)]
+    [CmdLetBinding(SupportsShouldProcess = $true,DefaultParameterSetName="Path")]
     [OutputType([Boolean])]
     Param(
-        [Parameter(Mandatory=$true,HelpMessage="Specifies the path to test. You can pipe a path to this parameter.",ValueFromPipeline=$true)][String]$Path,
-        [Parameter(Mandatory=$false,HelpMessage="Tests whether the path is writable, instead of whether it is readable.")][Switch]$Writable
+        [Parameter(Mandatory=$true,Position=0,ParameterSetName="Path",HelpMessage="Specifies the path to test. You can pipe a path to this parameter.",ValueFromPipeline=$true)][String]$Path,
+        [Parameter(Mandatory=$false,HelpMessage="Tests whether the path is writable, instead of whether it is readable.")][Switch]$Writable,
+        [Parameter(Mandatory=$true,ParameterSetName="LiteralPath",HelpMessage="Specifies the path to test, taken literally.")][Alias("PSPath","LP")][String]$LiteralPath
     )
     # Process each path from the parameter or the pipeline
     Process {
+        # Determine if LiteralPath was specified; if so, read the path literally, and use it in messages
+        [Boolean] $isLiteral = ($PSCmdlet.ParameterSetName -eq "LiteralPath")
+        If ($isLiteral -eq $true) { $Path = $LiteralPath }
         # Control variables for readable and writable
         [Boolean] $isReadable = $false
         [Boolean] $isWritable = $false
@@ -1523,9 +1649,18 @@ Function Test-OZOPath {
         [System.IO.FileSystemInfo] $Item = $null
         # Try to get the item
         Try {
-            $Item = Get-Item -Path $Path -ErrorAction Stop
-            # Success; determine if the path is a file
-            If ((Test-Path -Path $Path -PathType Leaf -ErrorAction SilentlyContinue) -eq $true) {
+            # Determine if LiteralPath was specified
+            If ($isLiteral -eq $true) {
+                # LiteralPath was specified; get the item, taking the path literally
+                $Item = Get-Item -LiteralPath $LiteralPath -ErrorAction Stop
+                # Determine if Get-Item found nothing; Windows PowerShell 5.1 returns nothing, with no error, for a missing literal path that has brackets
+                If ($null -eq $Item) { throw ($LiteralPath + " does not exist.") }
+            } Else {
+                # Path was specified; get the item, reading wildcard characters
+                $Item = Get-Item -Path $Path -ErrorAction Stop
+            }
+            # Success; determine if the path is a file, reading it as Get-Item did
+            If (($isLiteral -eq $true -and (Test-Path -LiteralPath $LiteralPath -PathType Leaf -ErrorAction SilentlyContinue) -eq $true) -or ($isLiteral -eq $false -and (Test-Path -Path $Path -PathType Leaf -ErrorAction SilentlyContinue) -eq $true)) {
                 # Path is a file; open it to test real access, without reading or writing anything, and letting other programs keep it open
                 $isReadable = (Test-OZOFilesFileOpen -LiteralPath $Item.FullName -Access Read -Share ReadWrite)
                 # Determine if Writable was specified; only then open the file for writing

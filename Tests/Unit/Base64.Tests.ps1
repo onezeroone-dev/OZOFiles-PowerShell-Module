@@ -340,3 +340,135 @@ Describe "Set-OZOBase64ToFile paths (PaulBlart L1, L3; Contesta F9)" {
         @(Get-ChildItem -LiteralPath $script:Folder.FullName -Force).Count | Should -Be 0
     }
 }
+
+Describe "Set-OZOBase64ToFile path checks in isolation (Contesta N03, N04, N14)" {
+    BeforeEach {
+        . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
+        $script:Folder = New-OZOTestFolder
+        # Report every folder as writable, so only Set-OZOBase64ToFile's own checks can stop the write
+        Mock -ModuleName OZOFiles -CommandName Test-OZOPath -MockWith { $true }
+    }
+    It "returns False, and never writes, for a <Prefix> device path with <Form> even when the folder check passes" -ForEach @(
+        @{ Prefix = "\\?\"; Form = "a drive letter" }
+        @{ Prefix = "\\.\"; Form = "a drive letter" }
+        @{ Prefix = "//?/"; Form = "a drive letter" }
+        @{ Prefix = "//./"; Form = "a drive letter" }
+        @{ Prefix = "\\?\"; Form = "no colon (UNC)" }
+        @{ Prefix = "\\.\"; Form = "no colon (UNC)" }
+        @{ Prefix = "//?/"; Form = "no colon (UNC)" }
+        @{ Prefix = "//./"; Form = "no colon (UNC)" }
+    ) {
+        $Target = Join-Path -Path $script:Folder.FullName -ChildPath "device.bin"
+        # A drive letter's colon also trips the stream check, so only the colon-free UNC form tests the device check alone (Contesta N04)
+        $Device = $Target
+        If ($Form -like "no colon*") { $Device = "UNC\localhost\" + $Target.Substring(0, 1) + "$" + $Target.Substring(2) }
+        $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($B, $P) Set-OZOBase64ToFile -Base64 $B -Path $P } -ArgumentList $script:Base64, ($Prefix + $Device)
+        @($Result.Output) | Should -Be @($false)
+        $Result.Errors.Count | Should -Be 0
+        Should -Invoke -ModuleName OZOFiles -CommandName Test-OZOPath -Times 0 -Exactly
+        Should -Invoke -ModuleName OZOFiles -CommandName Write-OZOFilesByteArray -Times 0 -Exactly
+        Test-Path -LiteralPath $Target | Should -BeFalse
+    }
+    It "returns False, and never writes, for a Cert: path, whose provider path ('\x.bin') is rooted but isn't a file-system path" {
+        Import-Module -Name Microsoft.PowerShell.Security -ErrorAction Stop
+        $null = Get-PSDrive -Name Cert -ErrorAction Stop
+        $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($B) Set-OZOBase64ToFile -Base64 $B -Path "Cert:\OZOFilesTestNeverCreated.bin" } -ArgumentList $script:Base64
+        @($Result.Output) | Should -Be @($false)
+        $Result.Errors.Count | Should -Be 0
+        Should -Invoke -ModuleName OZOFiles -CommandName Test-OZOPath -Times 0 -Exactly
+        Should -Invoke -ModuleName OZOFiles -CommandName Write-OZOFilesByteArray -Times 0 -Exactly
+    }
+    It "writes an ordinary path when the folder check passes (positive control for the two tests above)" {
+        $Target = Join-Path -Path $script:Folder.FullName -ChildPath "ordinary.bin"
+        Set-OZOBase64ToFile -Base64 $script:Base64 -Path $Target | Should -BeTrue
+        Should -Invoke -ModuleName OZOFiles -CommandName Test-OZOPath -Times 1 -Exactly
+        [System.IO.File]::ReadAllBytes($Target) | Should -Be $script:Bytes
+    }
+}
+
+Describe "Get-OZOFileToBase64 -LiteralPath (Q5, opt-in in 1.4.0)" {
+    BeforeEach {
+        . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
+        $script:Folder = New-OZOTestFolder
+        $script:File = Join-Path -Path $script:Folder.FullName -ChildPath "x [2].txt"
+        [System.IO.File]::WriteAllBytes($script:File, $script:Bytes)
+    }
+    It "reads an existing file named 'x [2].txt' with -LiteralPath, and with its aliases -PSPath and -LP" {
+        Get-OZOFileToBase64 -LiteralPath $script:File | Should -BeExactly $script:Base64
+        Get-OZOFileToBase64 -PSPath $script:File | Should -BeExactly $script:Base64
+        Get-OZOFileToBase64 -LP $script:File | Should -BeExactly $script:Base64
+    }
+    It "accepts a TestDrive: (PSDrive) path and a relative path with -LiteralPath" {
+        Get-OZOFileToBase64 -LiteralPath ("TestDrive:\" + $script:Folder.Name + "\x [2].txt") | Should -BeExactly $script:Base64
+        Push-Location -LiteralPath $script:Folder.FullName
+        Try {
+            Get-OZOFileToBase64 -LiteralPath "x [2].txt" | Should -BeExactly $script:Base64
+        } Finally {
+            Pop-Location
+        }
+    }
+    It "returns 'File not found', with no error, for a missing file, a folder, an escaped path or a wildcard with -LiteralPath" {
+        [System.IO.File]::WriteAllBytes((Join-Path -Path $script:Folder.FullName -ChildPath "one.bin"), $script:Bytes)
+        ForEach ($Path in @((Join-Path -Path $script:Folder.FullName -ChildPath "missing.bin"), $script:Folder.FullName, ([System.Management.Automation.WildcardPattern]::Escape($script:File)), (Join-Path -Path $script:Folder.FullName -ChildPath "*.bin"))) {
+            $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($P) Get-OZOFileToBase64 -LiteralPath $P } -ArgumentList $Path
+            @($Result.Output) | Should -Be @("File not found") -Because $Path
+            $Result.Errors.Count | Should -Be 0 -Because $Path
+        }
+    }
+    It "still reads -Path as wildcards (an escaped path works), and binds positional and piped input to Path" {
+        $Escaped = [System.Management.Automation.WildcardPattern]::Escape($script:File)
+        Get-OZOFileToBase64 -Path $Escaped | Should -BeExactly $script:Base64
+        Get-OZOFileToBase64 $Escaped | Should -BeExactly $script:Base64
+        # Windows PowerShell 5.1 passes a piped item's name, so run from its folder; -LiteralPath would read the file
+        Push-Location -LiteralPath $script:Folder.FullName
+        Try {
+            @(Get-ChildItem -LiteralPath $script:Folder.FullName | Get-OZOFileToBase64) | Should -Be @("File not found")
+        } Finally {
+            Pop-Location
+        }
+    }
+}
+
+Describe "Set-OZOBase64ToFile -LiteralPath (Q5, 1.4.0)" {
+    BeforeEach {
+        . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
+        $script:Folder = New-OZOTestFolder
+    }
+    It "writes 'a[1].bin' in a folder named 'Lab [1]' with -LiteralPath, and with its aliases -PSPath and -LP" {
+        $Bracket = New-Item -ItemType Directory -Path (Join-Path -Path $script:Folder.FullName -ChildPath "Lab [1]")
+        ForEach ($Name in @("LiteralPath", "PSPath", "LP")) {
+            $Target = Join-Path -Path $Bracket.FullName -ChildPath ("a[1]" + $Name + ".bin")
+            $Splat = @{ Base64 = $script:Base64; $Name = $Target }
+            Set-OZOBase64ToFile @Splat | Should -BeTrue
+            [System.IO.File]::ReadAllBytes($Target) | Should -Be $script:Bytes
+        }
+        @(Get-ChildItem -LiteralPath $Bracket.FullName -Force).Count | Should -Be 3
+    }
+    It "writes the same file as -Path, which has always been read literally" {
+        $Target = Join-Path -Path $script:Folder.FullName -ChildPath "a[1].bin"
+        $null = New-Item -ItemType File -Path (Join-Path -Path $script:Folder.FullName -ChildPath "a1.bin")
+        Set-OZOBase64ToFile -Base64 $script:Base64 -LiteralPath $Target | Should -BeTrue
+        Set-OZOBase64ToFile -Base64 $script:Base64 -Path $Target | Should -BeTrue
+        [System.IO.File]::ReadAllBytes($Target) | Should -Be $script:Bytes
+        (Get-Item -LiteralPath (Join-Path -Path $script:Folder.FullName -ChildPath "a1.bin")).Length | Should -Be 0
+        Set-OZOBase64ToFile $script:Base64 (Join-Path -Path $script:Folder.FullName -ChildPath "positional.bin") | Should -BeTrue
+    }
+    It "takes piped Base64 strings with -LiteralPath" {
+        $Target = Join-Path -Path $script:Folder.FullName -ChildPath "piped [1].bin"
+        $Results = @($script:Base64 | Set-OZOBase64ToFile -LiteralPath $Target)
+        $Results | Should -Be @($true)
+        [System.IO.File]::ReadAllBytes($Target) | Should -Be $script:Bytes
+    }
+    It "keeps every check with -LiteralPath: -WhatIf writes nothing, and a missing folder, a stream or a device path returns False" {
+        $Target = Join-Path -Path $script:Folder.FullName -ChildPath "whatif.bin"
+        @(Set-OZOBase64ToFile -Base64 $script:Base64 -LiteralPath $Target -WhatIf).Count | Should -Be 0
+        Set-OZOBase64ToFile -Base64 $script:Base64 -LiteralPath (Join-Path -Path $script:Folder.FullName -ChildPath "missing [1]\out.bin") | Should -BeFalse
+        $File = Join-Path -Path $script:Folder.FullName -ChildPath "f.txt"
+        [System.IO.File]::WriteAllBytes($File, [Byte[]]@(1))
+        Set-OZOBase64ToFile -Base64 $script:Base64 -LiteralPath ($File + ":hidden") | Should -BeFalse
+        Set-OZOBase64ToFile -Base64 $script:Base64 -LiteralPath ("\\?\" + $Target) | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $script:Folder.FullName -Force).Count | Should -Be 1
+        @(Get-Item -LiteralPath $File -Stream * | Where-Object { $_.Stream -ne ':$DATA' }).Count | Should -Be 0
+        Should -Invoke -ModuleName OZOFiles -CommandName Write-OZOFilesByteArray -Times 0 -Exactly
+    }
+}

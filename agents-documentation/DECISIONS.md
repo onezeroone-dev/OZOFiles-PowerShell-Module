@@ -171,7 +171,12 @@ wrong or surprising result that a working caller could plausibly rely on.
   - **Q5 opt-in:** a new `-LiteralPath` parameter (alias `-PSPath`) on the
     public path functions; `-Path` keeps its wildcard reading.
   - **Q6 opt-in:** a `-Force` switch on the recursive functions includes
-    hidden and system items; default unchanged.
+    hidden and system items; default unchanged. `-Force` also accepts a
+    hidden folder given as the path, as PowerShell's own `-Force` does (the
+    human, 2026-12-22, after step 2 first limited it to items inside).
+  - **Q5 detail:** `-LiteralPath` takes no pipeline input, so piped
+    `Get-ChildItem` output still binds to `-Path`; the 1.3.0 parameter
+    positions are restated explicitly and pinned.
   - **Q7 kept:** invalid Base64 still throws; the help already says so.
   - **Q8 done now:** OZO is dropped from `RequiredModules`.
   - **Alternate data streams:** `Set-OZOBase64ToFile` returns False and
