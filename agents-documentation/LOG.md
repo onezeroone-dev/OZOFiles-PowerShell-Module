@@ -2,6 +2,14 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-22 (1.4.0 steps 1 and 2)
+
+Agents: the consultant, Pshelly (three jobs).
+- The human settled Q1-Q8 and ADS (D10); Q4 reversed to "kept" after the 1.3.0 help was found to document it.
+- Step 1: Test-OZOPath file/empty-folder/-WhatIf fixes, ADS refused, OZO dropped; 351 in both editions, 17 tests red on 1.3.0.
+- Step 2: opt-in -LiteralPath and -Force (hidden start path too), Contesta's follow-ups; 434 in both editions, 50+5 red on the previous code. Pshelly's mutants, all killed: MA1-MA8 (literal branches using -Path; MA3 5.1 null-item throw), MB1-MB6 (Force dropped or forced), M10, M05, N03, N04 (UNC rows).
+- Next: Commela (docs, CHANGELOG, GPL-3.0-only), Lawra, PaulBlart, Contesta, callers, release.
+
 ## 2026-12-19 (README credit: Claude only)
 
 Agents: the consultant, Commela (README edit), Lawra (wording review).

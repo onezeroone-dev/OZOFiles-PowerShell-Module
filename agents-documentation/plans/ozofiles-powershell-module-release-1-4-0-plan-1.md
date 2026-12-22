@@ -1,6 +1,6 @@
 # OZOFiles PowerShell Module: 1.4.0 (variant 1)
 
-Status: **In progress** 2026-12-22. Approved by the human the same day; next is step 1 (Pshelly).
+Status: **In progress** 2026-12-22. Approved by the human the same day; steps 1 and 2 done, next is step 3 (Commela; STATUS.md).
 
 Written by the consultant, 2026-12-22. The decisions are D10 in
 [../DECISIONS.md](../DECISIONS.md).

@@ -104,9 +104,9 @@ open questions in D4).
 - **Kept (Q4, D10):** `Get-OZOFileIsLocked` returns True for a read-only
   file, as its help (since 1.2.0) documents: it means "can't be opened for
   writing".
-- **Held (Q5; opt-in `-LiteralPath` planned for 1.4.0, D10):** public path parameters use `-Path` (wildcard) semantics, so
+- **Opt-in in 1.4.0 (Q5, D10): `-LiteralPath`; `-Path` keeps this:** public path parameters use `-Path` (wildcard) semantics, so
   a user-supplied path containing `[` or `]` fails.
-- **Held (Q6; opt-in `-Force` planned for 1.4.0, D10):** `Get-ChildItem` without `-Force` skips hidden and system
+- **Opt-in in 1.4.0 (Q6, D10): `-Force`; the default keeps this:** `Get-ChildItem` without `-Force` skips hidden and system
   items in `Get-OZODirectorySummary` and `Get-OZOChildWriteTime`, and
   access-denied folders are written as errors rather than recorded as
   problem paths.
@@ -211,3 +211,21 @@ True for a dangling junction, 5.1 and 7), T14 (first device check: the
 second, after GetFullPath, always catches it; GetFullPath keeps `\\?\` in
 both editions), T37 (IsPathRooted: FileSystem provider paths are always
 rooted). **Survived, open:** none.
+
+## 1.4.0 facts (2026-12-22)
+
+- **Verified (Pshelly):** adding parameter sets made `-Path` named-only;
+  1.3.0 positions are restated explicitly (Path=0; Get-OZODirectorySummary
+  LongLength=0, Path=1; Set-OZOBase64ToFile Base64=0, Path=1) and pinned in
+  `Module.Tests.ps1`. `-LiteralPath` takes no pipeline input, because a
+  `PSPath`-by-property binding would take piped `Get-ChildItem` output
+  from `-Path`. General entries: `~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md`.
+- **Verified (Pshelly):** `Get-OZOChildWriteTime` relied on the old Q2
+  result (empty folder unreadable) for its 1970 answer; it now checks for
+  children itself.
+- **Verified (Pshelly):** the device-path tests use colon-free UNC forms
+  (`\\?\UNC\localhost\C$\...`), because the stream check alone catches
+  `C:` forms and would hide a removed device check (N04).
+- **Inferred (Pshelly, not run):** a script module doesn't see a caller's
+  local `$WhatIfPreference`, so a test setting it locally can't exercise
+  `-WhatIf`; pass `-WhatIf` explicitly.
