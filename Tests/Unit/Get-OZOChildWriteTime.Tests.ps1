@@ -54,6 +54,20 @@ Describe "Get-OZOChildWriteTime" {
         (Get-OZOChildWriteTime -Path $Folder.FullName).ToString("s") | Should -Be $script:Epoch.ToString("s")
         (Get-OZOChildWriteTime -Path $Folder.FullName -Oldest).ToString("s") | Should -Be $script:Epoch.ToString("s")
     }
+    It "returns 1970-01-01 00:00:00 for a folder that holds only a hidden file, with or without -Oldest (kept in 1.4.0, when Test-OZOPath began calling such a folder readable)" {
+        $Folder = New-OZOTestFolder
+        $Hidden = New-Item -ItemType File -Path (Join-Path -Path $Folder.FullName -ChildPath "hidden.txt")
+        $Hidden.LastWriteTime = [DateTime]::new(2025, 1, 1)
+        $Hidden.Attributes = "Hidden"
+        (Get-OZOChildWriteTime -Path $Folder.FullName).ToString("s") | Should -Be $script:Epoch.ToString("s")
+        (Get-OZOChildWriteTime -Path $Folder.FullName -Oldest).ToString("s") | Should -Be $script:Epoch.ToString("s")
+    }
+    It "returns the write time of a read-only file given as Path (1.4.0: the file is readable; 1.3.0 returned 1970-01-01)" {
+        $File = New-Item -ItemType File -Path (Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "readonly.txt")
+        $File.LastWriteTime = [DateTime]::new(2023, 3, 4, 5, 6, 7)
+        $File.IsReadOnly = $true
+        Get-OZOChildWriteTime -Path $File.FullName | Should -Be ([DateTime]::new(2023, 3, 4, 5, 6, 7))
+    }
     It "writes nothing to the folder it inspects (the -Writable probe isn't used)" {
         $Folder = New-OZOTestTree
         $null = Get-OZOChildWriteTime -Path $Folder.FullName

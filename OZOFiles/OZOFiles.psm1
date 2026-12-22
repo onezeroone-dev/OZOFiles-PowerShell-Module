@@ -127,10 +127,8 @@ Function Test-OZOFilesReadable {
             return $true
         # ElseIf determine if the item is a file
         } ElseIf ($Item -is [System.IO.FileInfo]) {
-            # Item is a file; open it for reading, letting other programs keep it open, and return True
-            $fileStream = [System.IO.File]::Open($Item.FullName,[System.IO.FileMode]::Open,[System.IO.FileAccess]::Read,[System.IO.FileShare]::ReadWrite)
-            $fileStream.Dispose()
-            return $true
+            # Item is a file; return whether it opens for reading, letting other programs keep it open
+            return (Test-OZOFilesFileOpen -LiteralPath $Item.FullName -Access Read -Share ReadWrite)
         }
     } Catch {
         # Failure; path does not exist or can't be read
@@ -138,6 +136,46 @@ Function Test-OZOFilesReadable {
     }
     # Return False; the path is not a single readable file or folder
     return $false
+}
+
+# Test-OZOFilesFileOpen function
+Function Test-OZOFilesFileOpen {
+    <#
+        .SYNOPSIS
+        Determines whether an existing file can be opened with the given access and sharing.
+        .DESCRIPTION
+        The Test-OZOFilesFileOpen function opens an existing file with FileMode Open (so it never creates or truncates a file), the access and sharing given, and closes it at once without reading or writing anything. It returns True if the file opened, and False if it didn't: the file doesn't exist, the account lacks the access, the file is read-only (for Write), or another program has it open in a way that the sharing doesn't allow. LiteralPath must be a full file-system path; it is used as it is. Test-OZOPath and Test-OZOFilesReadable use it. The function isn't exported.
+        .PARAMETER LiteralPath
+        Specifies the full path of the file to open.
+        .PARAMETER Access
+        Specifies the access to open the file with: Read or Write.
+        .PARAMETER Share
+        Specifies what other programs may do with the file while it is open: None, Read or ReadWrite.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.Boolean. This function returns True if the file opened, and otherwise False.
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([Boolean])]
+    Param(
+        [Parameter(Mandatory=$true)][String]$LiteralPath,
+        [Parameter(Mandatory=$true)][ValidateSet("Read","Write")][String]$Access,
+        [Parameter(Mandatory=$true)][ValidateSet("None","Read","ReadWrite")][String]$Share
+    )
+    # Try to open the file and close it straight away
+    Try {
+        $fileStream = [System.IO.File]::Open($LiteralPath,[System.IO.FileMode]::Open,[System.IO.FileAccess]$Access,[System.IO.FileShare]$Share)
+        $fileStream.Dispose()
+        # Success; return True
+        return $true
+    } Catch {
+        # Failure; the file doesn't exist, can't be opened with this access, or is open elsewhere
+        Write-Verbose -Message ($LiteralPath + " can't be opened for " + $Access + ": " + $_.Exception.Message)
+        return $false
+    }
 }
 
 # New-OZOFilesProbeFile function
@@ -832,10 +870,14 @@ Function Get-OZOChildWriteTime {
     # Set starting values: 1970-01-01 for the newest write time, and now for the oldest
     [DateTime] $newestChildWriteTime = (Get-Date -Year 1970 -Month 01 -Day 01 -Hour 00 -Minute 00 -Second 00)
     [DateTime] $oldestChildWriteTime = (Get-Date)
-    # Determine if the path exists and is readable
-    If ((Test-OZOPath -Path $Path) -eq $true) {
-        # Path exists and is readable; iterate over its children, recursively
-        ForEach ($childItem in (Get-ChildItem -Recurse -Path $Path)) {
+    # Declare the children of the path, recursively
+    [Object[]] $childItems = @()
+    # Determine if the path exists and is readable; if so, get its children
+    If ((Test-OZOPath -Path $Path) -eq $true) { $childItems = @(Get-ChildItem -Recurse -Path $Path) }
+    # Determine if the path has children; an empty folder, or one with only hidden items, returns 1970-01-01 (Test-OZOPath calls an empty folder readable since 1.4.0)
+    If ($childItems.Count -gt 0) {
+        # Path has children; iterate over them
+        ForEach ($childItem in $childItems) {
             # Determine if the write time is newer than the current newestChildWriteTime
             If ($childItem.LastWriteTime -gt $newestChildWriteTime) {
                 # Write time is newer; update newestChildWriteTime
@@ -856,7 +898,7 @@ Function Get-OZOChildWriteTime {
             return $newestChildWriteTime
         }
     } Else {
-        # Path does not exist or is not readable; return 1970-01-01 00:00:00
+        # Path does not exist, is not readable, or has no children; return 1970-01-01 00:00:00
         return $newestChildWriteTime
     }
 }
@@ -1312,7 +1354,7 @@ Function Set-OZOBase64ToFile {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Set-OZOBase64ToFile.md
         .NOTES
-        To check that the folder is writable, the function creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Paths outside the file system (such as HKCU:\ or Variable:\), paths that aren't rooted, \\?\ and \\.\ device paths (with either slash, so //?/ and //./ too), and paths with no folder return False and write nothing. For an alternate data stream (file.txt:stream), PowerShell 7 writes the stream and returns True, while Windows PowerShell 5.1 writes a NotSupportedException error and returns False. Don't run this function elevated against a folder that other users can write to: a link or junction placed there can redirect the write.
+        To check that the folder is writable, the function creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Paths outside the file system (such as HKCU:\ or Variable:\), paths that aren't rooted, \\?\ and \\.\ device paths (with either slash, so //?/ and //./ too), paths that name an alternate data stream (file.txt:stream, any colon after the drive letter's), and paths with no folder return False and write nothing. Don't run this function elevated against a folder that other users can write to: a link or junction placed there can redirect the write.
     #>
 
     # Parameters
@@ -1330,14 +1372,16 @@ Function Set-OZOBase64ToFile {
         [String] $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path,[ref]$fileProvider,[ref]$fileDrive)
         # Determine if ShouldProcess confirms writing the file; it doesn't with -WhatIf, or when the caller declines -Confirm
         If ($PSCmdlet.ShouldProcess($fullPath,"Write the decoded base-64 string")) {
-            # ShouldProcess confirms; get the folder of a file-system path that is rooted and isn't a \\?\ or \\.\ device path, with either separator (.NET turns //?/ and //./ into device paths)
+            # ShouldProcess confirms; get the folder of a file-system path that is rooted, isn't a \\?\ or \\.\ device path, with either separator (.NET turns //?/ and //./ into device paths), and names no alternate data stream
             [String] $Directory = $null
+            # Get the path after any drive letter and its colon, where a colon can only name an alternate data stream (file.txt:stream)
+            [String] $afterDrive = $fullPath -replace '^[A-Za-z]:',''
             # Determine if Path is an ordinary file-system path
-            If ($null -ne $fileProvider -and $fileProvider.Name -eq "FileSystem" -and $fullPath -notmatch '^[\\/]{2}[?.][\\/]' -and [System.IO.Path]::IsPathRooted($fullPath) -eq $true) {
+            If ($null -ne $fileProvider -and $fileProvider.Name -eq "FileSystem" -and $fullPath -notmatch '^[\\/]{2}[?.][\\/]' -and $afterDrive.Contains(":") -eq $false -and [System.IO.Path]::IsPathRooted($fullPath) -eq $true) {
                 # Path is an ordinary file-system path; get its folder
                 $Directory = [System.IO.Path]::GetDirectoryName($fullPath)
             }
-            # Determine if there is no such folder (another provider such as the registry, a device path, or a root folder)
+            # Determine if there is no such folder (another provider such as the registry, a device path, an alternate data stream, or a root folder)
             If ([String]::IsNullOrEmpty($Directory) -eq $true) {
                 # Path has no such folder; write nothing and return False
                 Write-Verbose -Message ($Path + " is not a file path that this function writes to.")
@@ -1437,13 +1481,13 @@ Function Test-OZOPath {
         .SYNOPSIS
         Determines whether a path exists and is readable, or is writable.
         .DESCRIPTION
-        The Test-OZOPath function returns True if a path exists and is readable, and otherwise False. With the Writable parameter, it returns True if the path is writable instead. For a folder, readable means that it holds at least one item that isn't hidden, so an empty folder returns False; writable means that a temporary file could be created in it, which the system deletes as soon as it is closed. For a file, the results don't match real access: a file that isn't read-only is readable but not writable, and a read-only file is writable but not readable. These results are kept so that existing scripts keep working; see Known issues in the documentation. The function returns one Boolean for each path piped to it.
+        The Test-OZOPath function returns True if a path exists and is readable, and otherwise False. With the Writable parameter, it returns True if the path is writable instead. For a folder, readable means that its contents can be listed, even if it's empty; writable means that a temporary file could be created in it, which the system deletes as soon as it is closed. For a file, readable means that it can be opened for reading, and writable that it can be opened for writing (so a read-only file is readable but not writable); the function opens the file and closes it at once, without reading or writing anything. The function returns one Boolean for each path piped to it.
         .PARAMETER Path
         Specifies the path to test. You can pipe a path to this parameter.
         .PARAMETER Writable
         Tests whether the path is writable, instead of whether it is readable.
         .PARAMETER WhatIf
-        Shows what would happen if the function runs. With Writable, the function creates no temporary file and returns False.
+        Accepted so that existing scripts keep working, but it doesn't change the result: with Writable, the function still creates its temporary file in a folder, because the file never replaces an existing one and the system deletes it as soon as it is closed.
         .PARAMETER Confirm
         Prompts you for confirmation before running the function. With Writable, it asks once before creating its temporary file, which the system deletes as soon as it is closed.
         .EXAMPLE
@@ -1463,7 +1507,7 @@ Function Test-OZOPath {
     #>
 
     # Parameters
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'SupportsShouldProcess is kept so that callers passing -WhatIf or -Confirm, which version 1.1.0 accepted, keep working; the writability probe honours them through New-Item.')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'SupportsShouldProcess is kept so that callers passing -WhatIf or -Confirm, which version 1.1.0 accepted, keep working; the writability probe honours -Confirm through New-OZOFilesProbeFile, and runs under -WhatIf because it leaves nothing behind.')]
     [CmdLetBinding(SupportsShouldProcess = $true)]
     [OutputType([Boolean])]
     Param(
@@ -1482,12 +1526,23 @@ Function Test-OZOPath {
             $Item = Get-Item -Path $Path -ErrorAction Stop
             # Success; determine if the path is a file
             If ((Test-Path -Path $Path -PathType Leaf -ErrorAction SilentlyContinue) -eq $true) {
-                # Path is a file; readable means not read-only, and writable means read-only (inverted; kept for compatibility)
-                $isReadable = -Not $Item.IsReadOnly
-                $isWritable = $Item.IsReadOnly
+                # Path is a file; open it to test real access, without reading or writing anything, and letting other programs keep it open
+                $isReadable = (Test-OZOFilesFileOpen -LiteralPath $Item.FullName -Access Read -Share ReadWrite)
+                # Determine if Writable was specified; only then open the file for writing
+                If ($Writable -eq $true) { $isWritable = (Test-OZOFilesFileOpen -LiteralPath $Item.FullName -Access Write -Share ReadWrite) }
             } Else {
-                # Path is a folder; set readable if it lists at least one item that is not hidden
-                $isReadable = [Boolean](Get-ChildItem -Path $Path -ErrorAction SilentlyContinue)
+                # Path is a folder; determine if Get-Item found it (it doesn't for "Lab [1]", whose brackets are wildcard characters)
+                If ($null -ne $Item) {
+                    # Folder was found; try to list it, so it is readable when its contents can be listed, even if it's empty
+                    Try {
+                        $null = Get-ChildItem -LiteralPath $Item.FullName -ErrorAction Stop
+                        # Success; set readable
+                        $isReadable = $true
+                    } Catch {
+                        # Failure; the folder can't be listed, so leave readable False
+                        Write-Verbose -Message ($Path + " can't be listed: " + $_.Exception.Message)
+                    }
+                }
                 # Determine if Writable was specified; only then write a probe file
                 If ($Writable -eq $true) {
                     # Writable was specified; use the folder Get-Item resolved, so the path is never resolved twice and brackets stay literal
@@ -1502,9 +1557,9 @@ Function Test-OZOPath {
                     }
                     # Build a probe file path with a random name
                     [String] $TestPath = [System.IO.Path]::Combine($probeFolder,(New-Guid).Guid)
-                    # Try to create the probe file; the system deletes it when it is closed
+                    # Try to create the probe file; the system deletes it when it is closed, and it never touches an existing file, so -WhatIf doesn't skip it (it would change the answer)
                     Try {
-                        $isWritable = (New-OZOFilesProbeFile -LiteralPath $TestPath -ErrorAction Stop)
+                        $isWritable = (New-OZOFilesProbeFile -LiteralPath $TestPath -WhatIf:$false -ErrorAction Stop)
                         # Success
                     } Catch {
                         # Failure; set writable to False

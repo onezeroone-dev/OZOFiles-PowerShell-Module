@@ -313,19 +313,30 @@ Describe "Set-OZOBase64ToFile paths (PaulBlart L1, L3; Contesta F9)" {
         }
         @(Get-ChildItem -LiteralPath $script:Folder.FullName -Force).Count | Should -Be 0
     }
-    It "writes an alternate data stream in PowerShell 7, and fails with an error in Windows PowerShell 5.1 (held for the human)" {
+    It "returns False, with no error and nothing written, for an alternate data stream given as a <Form> path (fixed in 1.4.0; 1.3.0 wrote it in PowerShell 7)" -ForEach @(
+        @{ Form = "full"; Prefix = "" }
+        @{ Form = "TestDrive:"; Prefix = "TestDrive" }
+        @{ Form = "provider-qualified"; Prefix = "Provider" }
+    ) {
         $File = Join-Path -Path $script:Folder.FullName -ChildPath "f.txt"
         [System.IO.File]::WriteAllBytes($File, [Byte[]]@(1))
-        $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($B, $P) Set-OZOBase64ToFile -Base64 $B -Path $P } -ArgumentList $script:Base64, ($File + ":hidden")
-        If ($PSVersionTable.PSEdition -eq "Core") {
-            $Result.Errors.Count | Should -Be 0
-            @($Result.Output) | Should -Be @($true)
-            [System.IO.File]::ReadAllBytes($File + ":hidden") | Should -Be $script:Bytes
-        } Else {
-            @($Result.Output) | Should -Be @($false)
-            $Result.Errors.Count | Should -Be 1
-            $Result.Errors[0].Exception.GetBaseException() | Should -BeOfType [System.NotSupportedException]
+        $Target = Switch ($Prefix) {
+            "TestDrive" { "TestDrive:\" + $script:Folder.Name + "\f.txt:hidden" }
+            "Provider" { "Microsoft.PowerShell.Core\FileSystem::" + $File + ":hidden" }
+            Default { $File + ":hidden" }
         }
+        $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($B, $P) Set-OZOBase64ToFile -Base64 $B -Path $P } -ArgumentList $script:Base64, $Target
+        @($Result.Output) | Should -Be @($false)
+        $Result.Errors.Count | Should -Be 0
+        Should -Invoke -ModuleName OZOFiles -CommandName New-OZOFilesProbeFile -Times 0 -Exactly
+        Should -Invoke -ModuleName OZOFiles -CommandName Write-OZOFilesByteArray -Times 0 -Exactly
+        @(Get-Item -LiteralPath $File -Stream * | Where-Object { $_.Stream -ne ':$DATA' }).Count | Should -Be 0
         [System.IO.File]::ReadAllBytes($File) | Should -Be ([Byte[]]@(1))
+    }
+    It "returns False, and writes nothing, for a stream on a file that doesn't exist yet" {
+        $File = Join-Path -Path $script:Folder.FullName -ChildPath "new.txt"
+        Set-OZOBase64ToFile -Base64 $script:Base64 -Path ($File + ":hidden") | Should -BeFalse
+        Test-Path -LiteralPath $File | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $script:Folder.FullName -Force).Count | Should -Be 0
     }
 }

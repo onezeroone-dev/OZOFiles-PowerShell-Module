@@ -83,8 +83,11 @@ Describe "Module manifest" {
         $script:Manifest.Copyright | Should -Match '^Copyright \(C\) 2025-\d{4} Andy Lievertz\.'
         $script:Manifest.Copyright | Should -Match 'GPL-2\.0-only'
     }
+    It "doesn't require OZO, whose commands the module doesn't call (Q8, dropped in 1.4.0)" {
+        @($script:Manifest.RequiredModules | Where-Object { $_.ModuleName -eq "OZO" }).Count | Should -Be 0
+        @($script:Manifest.RequiredModules).Count | Should -Be 1
+    }
     It "still requires <Name> <Version> or later" -ForEach @(
-        @{ Name = "OZO"; Version = "1.6.0" }
         @{ Name = "OZOLogger"; Version = "1.1.0" }
     ) {
         $Required = @($script:Manifest.RequiredModules | Where-Object { $_.ModuleName -eq $Name })
@@ -322,7 +325,7 @@ Describe "Test safety layer" {
             "IO.Directory::CreateDirectory in New-OZOFilesDirectoryWithAcl",
             "IO.DirectoryInfo::new in New-OZOFilesDirectoryWithAcl",
             "IO.File::Open in Get-OZOFileIsLocked",
-            "IO.File::Open in Test-OZOFilesReadable",
+            "IO.File::Open in Test-OZOFilesFileOpen",
             "IO.File::WriteAllBytes in Write-OZOFilesByteArray",
             "IO.FileStream::new in New-OZOFilesProbeFile",
             "IO.FileSystemAclExtensions::Create in New-OZOFilesDirectoryWithAcl"

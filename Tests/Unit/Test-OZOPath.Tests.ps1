@@ -32,16 +32,56 @@ Describe "Test-OZOPath" {
             Should -Invoke -ModuleName OZOFiles -CommandName New-Item -Times 0 -Exactly
             (Get-Item -LiteralPath $Folder.FullName).LastWriteTime | Should -Be ([DateTime]::new(2019, 1, 1))
         }
-        It "returns False for an empty folder (held: open question Q2, the help says readable)" {
-            # Characterises 1.1.0 behaviour: readability is [Boolean](Get-ChildItem ...), so an empty folder reads as unreadable
+        It "returns True for an empty folder, and True with -Writable (Q2 fixed in 1.4.0; 1.3.0 returned False)" {
             $Folder = New-OZOTestFolder
-            Test-OZOPath -Path $Folder.FullName | Should -BeFalse
+            Test-OZOPath -Path $Folder.FullName | Should -BeTrue
             Test-OZOPath -Path $Folder.FullName -Writable | Should -BeTrue
         }
-        It "returns False for -Writable under -WhatIf, because the probe honours -WhatIf (held: open question Q3)" {
+        It "returns True for a folder that holds only hidden items (it can be listed; 1.3.0 returned False)" {
             $Folder = New-OZOTestFolder
-            Test-OZOPath -Path $Folder.FullName -Writable -WhatIf | Should -BeFalse
+            $Hidden = Join-Path -Path $Folder.FullName -ChildPath "hidden.txt"
+            Set-Content -LiteralPath $Hidden -Value "h"
+            (Get-Item -LiteralPath $Hidden).Attributes = "Hidden"
+            Test-OZOPath -Path $Folder.FullName | Should -BeTrue
+        }
+        It "returns False for a folder that can't be listed, but still probes it with -Writable" {
+            $Folder = New-OZOTestFolder
+            $Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+            $Acl = Get-Acl -LiteralPath $Folder.FullName
+            $Deny = [System.Security.AccessControl.FileSystemAccessRule]::new($Me, "ListDirectory", "Deny")
+            $Acl.AddAccessRule($Deny)
+            Set-Acl -LiteralPath $Folder.FullName -AclObject $Acl
+            Try {
+                Test-OZOPath -Path $Folder.FullName | Should -BeFalse
+                Test-OZOPath -Path $Folder.FullName -Writable | Should -BeTrue
+            } Finally {
+                $Acl = Get-Acl -LiteralPath $Folder.FullName
+                $null = $Acl.RemoveAccessRule($Deny)
+                Set-Acl -LiteralPath $Folder.FullName -AclObject $Acl
+            }
+            @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 0
+        }
+        It "returns True for -Writable under -WhatIf, and leaves nothing behind (Q3 fixed in 1.4.0; 1.3.0 skipped the probe and returned False)" {
+            $Folder = New-OZOTestFolder
+            Test-OZOPath -Path $Folder.FullName -Writable -WhatIf | Should -BeTrue
             Test-OZOPath -Path $Folder.FullName -Writable -WhatIf:$false | Should -BeTrue
+            @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 0
+            Should -Invoke -ModuleName OZOFiles -CommandName New-OZOFilesProbeFile -Times 2 -Exactly
+        }
+        It "returns False for -Writable with -WhatIf when files can't be created in the folder (Q3: the probe runs and fails)" {
+            $Folder = New-OZOTestFolder
+            $Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+            $Acl = Get-Acl -LiteralPath $Folder.FullName
+            $Deny = [System.Security.AccessControl.FileSystemAccessRule]::new($Me, "CreateFiles", "Deny")
+            $Acl.AddAccessRule($Deny)
+            Set-Acl -LiteralPath $Folder.FullName -AclObject $Acl
+            Try {
+                Test-OZOPath -Path $Folder.FullName -Writable -WhatIf | Should -BeFalse
+            } Finally {
+                $Acl = Get-Acl -LiteralPath $Folder.FullName
+                $null = $Acl.RemoveAccessRule($Deny)
+                Set-Acl -LiteralPath $Folder.FullName -AclObject $Acl
+            }
         }
     }
     Context "Missing paths" {
@@ -52,19 +92,65 @@ Describe "Test-OZOPath" {
             Test-Path -LiteralPath $Missing | Should -BeFalse
         }
     }
-    Context "Files (held: open question Q1)" {
-        It "returns True for a normal file, and False with -Writable (1.1.0 behaviour; the help says True)" {
+    Context "Files (Q1 fixed in 1.4.0: the file is opened to test real access)" {
+        It "returns True for a normal file, and True with -Writable (1.3.0 returned False with -Writable)" {
             $File = Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "normal.txt"
             Set-Content -LiteralPath $File -Value "x"
             Test-OZOPath -Path $File | Should -BeTrue
-            Test-OZOPath -Path $File -Writable | Should -BeFalse
+            Test-OZOPath -Path $File -Writable | Should -BeTrue
         }
-        It "returns False for a read-only file, and True with -Writable (1.1.0 behaviour; the help says the opposite)" {
+        It "returns True for a read-only file, and False with -Writable (1.3.0 returned the opposite)" {
             $File = Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "readonly.txt"
             Set-Content -LiteralPath $File -Value "x"
             (Get-Item -LiteralPath $File).IsReadOnly = $true
-            Test-OZOPath -Path $File | Should -BeFalse
+            Test-OZOPath -Path $File | Should -BeTrue
+            Test-OZOPath -Path $File -Writable | Should -BeFalse
+        }
+        It "returns True with -Writable under -WhatIf for a normal file (Q3)" {
+            $File = Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "normal.txt"
+            Set-Content -LiteralPath $File -Value "x"
+            Test-OZOPath -Path $File -Writable -WhatIf | Should -BeTrue
+        }
+        It "returns False, and False with -Writable, for a file that the account can't read or write" {
+            $File = Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "denied.txt"
+            Set-Content -LiteralPath $File -Value "x"
+            $Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+            $Acl = Get-Acl -LiteralPath $File
+            $Deny = [System.Security.AccessControl.FileSystemAccessRule]::new($Me, "ReadData, WriteData", "Deny")
+            $Acl.AddAccessRule($Deny)
+            Set-Acl -LiteralPath $File -AclObject $Acl
+            Try {
+                Test-OZOPath -Path $File | Should -BeFalse
+                Test-OZOPath -Path $File -Writable | Should -BeFalse
+            } Finally {
+                $Acl = Get-Acl -LiteralPath $File
+                $null = $Acl.RemoveAccessRule($Deny)
+                Set-Acl -LiteralPath $File -AclObject $Acl
+            }
+        }
+        It "returns False, and False with -Writable, for a file another program holds open with no sharing" {
+            $File = Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "held.txt"
+            Set-Content -LiteralPath $File -Value "x"
+            $Stream = [System.IO.File]::Open($File, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+            Try {
+                Test-OZOPath -Path $File | Should -BeFalse
+                Test-OZOPath -Path $File -Writable | Should -BeFalse
+            } Finally {
+                $Stream.Dispose()
+            }
+        }
+        It "doesn't change a file it tests, with or without -Writable, and creates nothing beside it" {
+            $Folder = New-OZOTestFolder
+            $File = Join-Path -Path $Folder.FullName -ChildPath "keep.bin"
+            [System.IO.File]::WriteAllBytes($File, [Byte[]]@(4, 2))
+            $Item = Get-Item -LiteralPath $File
+            $Item.LastWriteTimeUtc = [DateTime]::new(2019, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
+            Test-OZOPath -Path $File | Should -BeTrue
             Test-OZOPath -Path $File -Writable | Should -BeTrue
+            [System.IO.File]::ReadAllBytes($File) | Should -Be ([Byte[]]@(4, 2))
+            (Get-Item -LiteralPath $File).LastWriteTimeUtc | Should -Be ([DateTime]::new(2019, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
+            @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 1
+            Should -Invoke -ModuleName OZOFiles -CommandName New-OZOFilesProbeFile -Times 0 -Exactly
         }
     }
     Context "Pipeline input" {

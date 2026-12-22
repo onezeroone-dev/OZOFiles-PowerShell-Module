@@ -96,19 +96,21 @@ open questions in D4).
   block); `Get-OZOFileIsLocked -Path @(a,b)` returned one wrong True.
 - **Fixed:** a `# Parameters` comment right after `#>` corrupted
   `Get-OZOFileIsLocked`'s `.LINK`.
-- **Held (Q1):** `Test-OZOPath` on a file: normal file readable True,
+- **Fixed in 1.4.0 (Q1, D10); was held:** `Test-OZOPath` on a file: normal file readable True,
   writable **False**; read-only file readable **False**, writable **True**.
-- **Held (Q2):** `Test-OZOPath` says an empty folder isn't readable.
-- **Held (Q3):** `Test-OZOPath -Writable -WhatIf` returns False (probe
-  skipped).
-- **Held (Q4):** `Get-OZOFileIsLocked` returns True for a read-only file.
-- **Held (Q5):** public path parameters use `-Path` (wildcard) semantics, so
+- **Fixed in 1.4.0 (Q2, D10); was held:** `Test-OZOPath` said an empty folder isn't readable.
+- **Fixed in 1.4.0 (Q3, D10); was held:** `Test-OZOPath -Writable -WhatIf`
+  returned False (probe skipped).
+- **Kept (Q4, D10):** `Get-OZOFileIsLocked` returns True for a read-only
+  file, as its help (since 1.2.0) documents: it means "can't be opened for
+  writing".
+- **Held (Q5; opt-in `-LiteralPath` planned for 1.4.0, D10):** public path parameters use `-Path` (wildcard) semantics, so
   a user-supplied path containing `[` or `]` fails.
-- **Held (Q6):** `Get-ChildItem` without `-Force` skips hidden and system
+- **Held (Q6; opt-in `-Force` planned for 1.4.0, D10):** `Get-ChildItem` without `-Force` skips hidden and system
   items in `Get-OZODirectorySummary` and `Get-OZOChildWriteTime`, and
   access-denied folders are written as errors rather than recorded as
   problem paths.
-- **Held (Q7):** `Set-OZOBase64ToFile` with invalid Base-64 raises a
+- **Kept (Q7, D10):** `Set-OZOBase64ToFile` with invalid Base-64 raises a
   `MethodInvocationException` wrapping a `FormatException`: terminating
   inside a caller's `try` or with `-ErrorAction Stop`; otherwise it writes
   the error and returns False (before fix D5 it returned True if a file
@@ -130,7 +132,7 @@ open questions in D4).
   box (create allowed, delete denied) now reports True (1.1.0: False plus a
   leftover file). `Set-OZOBase64ToFile` escapes the folder for its check
   (L1) and refuses non-FileSystem and `\\?\`/`\\.\` paths (L3).
-- **Held (D6):** `Set-OZOBase64ToFile` to an alternate data stream
+- **Fixed in 1.4.0 (D10); was held (D6):** `Set-OZOBase64ToFile` to an alternate data stream
   (`f.txt:name`): pwsh 7 writes the stream and returns True; 5.1 raises
   `NotSupportedException` (False outside a `try`).
 - **Verified:** `Get-ChildItem -Recurse` follows no junctions in 5.1 or 7
