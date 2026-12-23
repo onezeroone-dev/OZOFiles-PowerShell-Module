@@ -385,6 +385,39 @@ Function Get-OZOFilesUnwrappedError {
     return $ErrorRecord
 }
 
+# Test-OZOFilesReservedDeviceName function
+Function Test-OZOFilesReservedDeviceName {
+    <#
+        .SYNOPSIS
+        Determines whether the last part of a path is a reserved Windows device name.
+        .DESCRIPTION
+        The Test-OZOFilesReservedDeviceName function returns True if the last part of Path (after the last \ or /) is a name that Windows reserves for a device: CON, PRN, AUX, NUL, COM0 to COM9, LPT0 to LPT9, or COM or LPT followed by a superscript 1, 2 or 3. The test ignores case and any extension: it reads the name before the first dot, with trailing spaces removed, so nul.txt and "COM1 .log" are reserved, while CONSOLE.txt and COM10 aren't. Windows can send a write to such a path to the device instead of a file. Folder parts before the last one aren't tested. The function never raises an error. The function isn't exported.
+        .PARAMETER Path
+        Specifies the path to test. It doesn't have to exist.
+        .INPUTS
+        None. You can't pipe objects to this function.
+        .OUTPUTS
+        System.Boolean. This function returns True if the last part of the path is a reserved device name, and otherwise False.
+        .LINK
+        https://learn.microsoft.com/windows/win32/fileio/naming-a-file
+    #>
+
+    # Parameters
+    [CmdletBinding()]
+    [OutputType([Boolean])]
+    Param(
+        [Parameter(Mandatory=$true)][AllowEmptyString()][String]$Path
+    )
+    # Get the last part of the path without System.IO.Path, which throws on some characters in Windows PowerShell 5.1; then the name before the first dot, without trailing spaces
+    [String] $leafName = $Path -replace '^.*[\\/]',''
+    [String] $baseName = $leafName.Split([Char]'.')[0].TrimEnd([Char]' ')
+    # Build the pattern with character codes for the superscript digits (U+00B9, U+00B2, U+00B3), so the module file stays ASCII for Windows PowerShell 5.1
+    [String] $superscripts = [String]::new([Char[]]@([Char]0x00B9,[Char]0x00B2,[Char]0x00B3))
+    [String] $pattern = '^(CON|PRN|AUX|NUL|COM[0-9' + $superscripts + ']|LPT[0-9' + $superscripts + '])$'
+    # Return whether the name is reserved, ignoring case and culture
+    return [System.Text.RegularExpressions.Regex]::IsMatch($baseName,$pattern,([System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [System.Text.RegularExpressions.RegexOptions]::CultureInvariant))
+}
+
 # Resolve-OZOFilesLiteralPath function
 Function Resolve-OZOFilesLiteralPath {
     <#
@@ -1468,7 +1501,7 @@ Function Set-OZOBase64ToFile {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Set-OZOBase64ToFile.md
         .NOTES
-        To check that the folder is writable, the function creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Paths outside the file system (such as HKCU:\ or Variable:\), paths that aren't rooted, \\?\ and \\.\ device paths (with either slash, so //?/ and //./ too), paths that name an alternate data stream (such as file.txt:stream: any colon other than the drive letter's), and paths with no folder return False and write nothing. Don't run this function elevated against a folder that other users can write to: a link or junction placed there can redirect the write.
+        To check that the folder is writable, the function creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Paths outside the file system (such as HKCU:\ or Variable:\), paths that aren't rooted, \\?\ and \\.\ device paths (with either slash, so //?/ and //./ too), paths that name an alternate data stream (such as file.txt:stream: any colon other than the drive letter's), paths whose file name is a reserved device name (CON, PRN, AUX, NUL, COM0 to COM9, LPT0 to LPT9, or COM or LPT with a superscript 1, 2 or 3, in any case and with any extension, such as nul.txt), paths that can't be resolved (such as a drive that doesn't exist), and paths with no folder return False and write nothing. Don't run this function elevated against a folder that other users can write to: a link or junction placed there can redirect the write.
     #>
 
     # Parameters
@@ -1486,7 +1519,14 @@ Function Set-OZOBase64ToFile {
         # Resolve Path against the PowerShell location, not the process's working directory, and get the provider it belongs to
         $fileProvider = $null
         $fileDrive    = $null
-        [String] $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path,[ref]$fileProvider,[ref]$fileDrive)
+        [String] $fullPath = $Path
+        Try {
+            $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path,[ref]$fileProvider,[ref]$fileDrive)
+        } Catch [System.Management.Automation.MethodInvocationException] {
+            # Path can't be resolved (such as a drive that doesn't exist); leave the provider unset, so the path is refused below and nothing is written
+            $fileProvider = $null
+            Write-Verbose -Message ($Path + " can't be resolved: " + $_.Exception.InnerException.Message)
+        }
         # Determine if ShouldProcess confirms writing the file; it doesn't with -WhatIf, or when the caller declines -Confirm
         If ($PSCmdlet.ShouldProcess($fullPath,"Write the decoded base-64 string")) {
             # ShouldProcess confirms; get the folder of a file-system path that is rooted, isn't a \\?\ or \\.\ device path, with either separator (.NET turns //?/ and //./ into device paths), and names no alternate data stream
@@ -1495,6 +1535,12 @@ Function Set-OZOBase64ToFile {
             [String] $afterDrive = $fullPath -replace '^[A-Za-z]:',''
             # Determine if Path is an ordinary file-system path
             If ($null -ne $fileProvider -and $fileProvider.Name -eq "FileSystem" -and $fullPath -notmatch '^[\\/]{2}[?.][\\/]' -and $afterDrive.Contains(":") -eq $false -and [System.IO.Path]::IsPathRooted($fullPath) -eq $true) {
+                # Determine if the file name is a reserved device name such as NUL or COM1, which Windows can send to a device instead of a file
+                If ((Test-OZOFilesReservedDeviceName -Path $fullPath) -eq $true) {
+                    # File name is a reserved device name; write nothing and return False
+                    Write-Verbose -Message ($Path + " names a reserved device (such as NUL or COM1), not a file.")
+                    return $false
+                }
                 # Path is an ordinary file-system path; get its folder
                 $Directory = [System.IO.Path]::GetDirectoryName($fullPath)
             }
