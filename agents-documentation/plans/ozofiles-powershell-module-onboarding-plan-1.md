@@ -1,6 +1,8 @@
 # OZOFiles PowerShell Module: onboarding plan (variant 1)
 
-Written by Pshelly, 2026-12-04. Status: selected (the onboarding plan).
+Status: **Done** 2026-12-08. M1 to M5 finished; the test follow-ups are in STATUS.md step 2.
+
+Written by Pshelly, 2026-12-04.
 
 The module is published to the PowerShell Gallery, so **backwards
 compatibility is a hard constraint**: keep function and parameter names,

@@ -151,3 +151,48 @@ wrong or surprising result that a working caller could plausibly rely on.
 - **Not checked (kept to the light fix):** the parent's permissions (Delete/DeleteChild by others, see `Get-OZOAclWriter`) and the owners of folders above the nearest parent. An individual administrator's account owning the parent warns (only the group is accepted); the warning says what to do.
 - **Owner can't be read:** warn rather than stay silent, since "can't tell" isn't "safe"; but don't refuse, because the decision was warn-only and a non-elevated caller may lack READ_CONTROL on a parent it can create in (for example `C:\Windows\Temp`).
 - **Revisit if:** the human wants refusal, or callers report false warnings in normal locations.
+
+## D10: The held behaviour is settled for 1.4.0 (2026-12-22)
+
+- **Decision (the human, 2026-12-22, agreeing with the consultant's
+  recommendations):** in 1.4.0,
+  - **Q1, Q2 fixed:** `Test-OZOPath` on a file opens it to test read and
+    write access (no more inverted writability; a read-only file is
+    readable); an empty folder is readable. The CHANGELOG says so plainly.
+  - **Q4 kept (reversed the same day):** `Get-OZOFileIsLocked` keeps its
+    1.3.0 meaning, "can't be opened for writing" (read-only and
+    write-denied files return True). D4's premise, "contrary to its help",
+    was stale: the 1.2.0 help already documents this. Pshelly's step-1
+    version (open for read, no sharing) would have flipped read-only,
+    write-denied and read-denied files, so the human chose to keep it.
+  - **Q3:** `Test-OZOPath -Writable` runs its probe with `-WhatIf:$false`,
+    so `-WhatIf` no longer changes the answer; documented in the help (the
+    probe is deleted on close and never touches an existing file).
+  - **Q5 opt-in:** a new `-LiteralPath` parameter (alias `-PSPath`) on the
+    public path functions; `-Path` keeps its wildcard reading.
+  - **Q6 opt-in:** a `-Force` switch on the recursive functions includes
+    hidden and system items; default unchanged. `-Force` also accepts a
+    hidden folder given as the path, as PowerShell's own `-Force` does (the
+    human, 2026-12-22, after step 2 first limited it to items inside).
+  - **Q5 detail:** `-LiteralPath` takes no pipeline input, so piped
+    `Get-ChildItem` output still binds to `-Path`; the 1.3.0 parameter
+    positions are restated explicitly and pinned.
+  - **Q7 kept:** invalid Base64 still throws; the help already says so.
+  - **Q8 done now:** OZO is dropped from `RequiredModules`.
+  - **Alternate data streams:** `Set-OZOBase64ToFile` returns False and
+    writes nothing for a path naming a stream (a `:` after the drive
+    letter), in both editions.
+- **Why Q5 is opt-in, not the default:** OZO-AD-Manage-Delegations passes
+  `WildcardPattern.Escape`d paths to `Test-OZOPath`
+  (`ozo-ad-manage-delegations.ps1:325`); reading `-Path` literally would
+  keep the escape characters and break a folder such as `Lab [1]`.
+- **Why Q8 is safe in a minor release:** the module calls none of OZO's
+  functions (checked 2026-12-22 against OZO's `FunctionsToExport`), and
+  every known caller (eight scripts) names OZO in its own `#Requires`.
+  Remaining cost: an outside script that used OZO's functions while
+  requiring only OZOFiles would stop finding them; none is known.
+- **Why Q1 and Q2 aren't a major release:** they are wrong results
+  contrary to the help (broken to correct, D2); no known caller uses
+  `Test-OZOPath` on files or relies on empty folders reading unreadable
+  (the three callers test folders, with `-WhatIf:$false`).
+- **Revisit if:** a caller reports relying on any of the old results.

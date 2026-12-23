@@ -2,6 +2,29 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-22 (1.4.0 steps 1 and 2)
+
+Agents: the consultant, Pshelly (three jobs).
+- The human settled Q1-Q8 and ADS (D10); Q4 reversed to "kept" after the 1.3.0 help was found to document it.
+- Step 1: Test-OZOPath file/empty-folder/-WhatIf fixes, ADS refused, OZO dropped; 351 in both editions, 17 tests red on 1.3.0.
+- Step 2: opt-in -LiteralPath and -Force (hidden start path too), Contesta's follow-ups; 434 in both editions, 50+5 red on the previous code. Pshelly's mutants, all killed: MA1-MA8 (literal branches using -Path; MA3 5.1 null-item throw), MB1-MB6 (Force dropped or forced), M10, M05, N03, N04 (UNC rows).
+- Next: Commela (docs, CHANGELOG, GPL-3.0-only), Lawra, PaulBlart, Contesta, callers, release.
+
+## 2026-12-19 (README credit: Claude only)
+
+Agents: the consultant, Commela (README edit), Lawra (wording review).
+- Acknowledgements in the root README now credits Claude (Anthropic) and Claude Code only,
+  not individual agents (the human's decision; wording rules in Orchestrator
+  `claude/agents/commela.md`). Contributors below stays the internal record.
+- Documentation only; no tests run. Before a release, check the credit's versions
+  ("Version N was" versus "and later") still match.
+
+## 2026-12-18 (release v1.3.0, consolidation Phase 4)
+
+- Agents: consultant (merge-release, the human approved the drafts).
+- Squash-merged `development` into `main` (PR #4, merge `6af0201`); release v1.3.0: https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/releases/tag/v1.3.0.
+- `development` rebuilt from `main`. Next: the human publishes to the Gallery with OZO-Publish-PowerShell 2.0.1, then the consultant verifies (`-VerifyOnly` and the Verified-Upgrade check).
+
 ## 2026-12-17 (Pshelly: hollow D9 test fixed; F5 killed)
 
 - Agents: Pshelly. Test only; `OZOFiles/OZOFiles.psm1` not changed.

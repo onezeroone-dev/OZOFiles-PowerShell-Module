@@ -6,11 +6,21 @@ Converts the contents of a file to a Base64 string.
 
 ## Syntax
 
-### Default (Default)
+### Path (Default)
 
 ```Syntax
 Get-OZOFileToBase64
     [-Path] <String>
+    [-WhatIf]
+    [-Confirm]
+    [<CommonParameters>]
+```
+
+### LiteralPath
+
+```Syntax
+Get-OZOFileToBase64
+    -LiteralPath <String>
     [-WhatIf]
     [-Confirm]
     [<CommonParameters>]
@@ -68,6 +78,20 @@ The file couldn't be read.
 
 These commands check for the `File not found` string before using the result.
 
+### Example 4: Convert a file whose name contains brackets
+
+```powershell
+$Folder = New-Item -ItemType Directory -Path (Join-Path -Path $env:TEMP -ChildPath "OZOFiles-Docs-Example") -Force
+Set-Content -LiteralPath (Join-Path -Path $Folder.FullName -ChildPath "report [1].txt") -Value "OZO"
+Get-OZOFileToBase64 -LiteralPath (Join-Path -Path $Folder.FullName -ChildPath "report [1].txt")
+```
+
+```Output
+T1pPDQo=
+```
+
+These commands create a file named `report [1].txt` and convert it to Base64. `LiteralPath` takes `[` and `]` literally; with `Path`, they would be read as wildcard characters. To remove the example folder afterwards, run `Remove-Item -LiteralPath (Join-Path -Path $env:TEMP -ChildPath "OZOFiles-Docs-Example") -Recurse`.
+
 ## Parameters
 
 ### -Confirm
@@ -96,9 +120,9 @@ Prompts you for confirmation before running the function. The function changes n
 | Value from pipeline by property name: | False |
 | Value from remaining arguments: | False |
 
-### -Path
+### -LiteralPath
 
-Specifies the path of the file to convert. You can pipe a path to this parameter.
+Specifies the path of the file to convert. Characters such as `[` and `]` are taken literally. You can't pipe objects to this parameter.
 
 #### Parameter properties
 
@@ -108,10 +132,36 @@ Specifies the path of the file to convert. You can pipe a path to this parameter
 | Default value: | None |
 | Supports wildcards: | False |
 | DontShow: | False |
+| Aliases: | PSPath, LP |
 
 #### Parameter sets
 
-(All)
+LiteralPath
+
+| | |
+|---|---|
+| Position: | Named |
+| Mandatory: | True |
+| Value from pipeline: | False |
+| Value from pipeline by property name: | False |
+| Value from remaining arguments: | False |
+
+### -Path
+
+Specifies the path of the file to convert. Characters such as `[` and `]` are wildcard characters. You can pipe a path to this parameter.
+
+#### Parameter properties
+
+| | |
+|---|---|
+| Type: | String |
+| Default value: | None |
+| Supports wildcards: | True |
+| DontShow: | False |
+
+#### Parameter sets
+
+Path
 
 | | |
 |---|---|
@@ -168,10 +218,7 @@ This function returns the Base64 string, or `File not found`.
 - The whole file is read into memory, and the Base64 string is about a third larger than the file, so this function suits small and medium-sized files.
 - Use `-Verbose` to see why a path returned `File not found`.
 - To write the string back to a file, use [Set-OZOBase64ToFile](Set-OZOBase64ToFile.md).
-
-### Known issues
-
-- Characters such as `[` and `]` in `Path` are treated as wildcard characters, so a file whose name contains them may return `File not found`. This is kept unchanged for now, so that existing scripts keep working.
+- Characters such as `[` and `]` in `Path` are wildcard characters, so a file whose name contains them may return `File not found`. Use `LiteralPath` to take them literally.
 
 ## Related Links
 

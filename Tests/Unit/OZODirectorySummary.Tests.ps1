@@ -207,7 +207,7 @@ Describe "Get-OZODirectorySummary review gaps (Contesta F3, F5, F7, F8, M03; Pau
         $Inherited[0].IsInherited | Should -BeTrue
         (Get-OZODirectorySummary -Path $Folder.FullName).objectSIDs | Should -Not -Contain $script:ExplicitSid
     }
-    It "skips hidden items, even the newest, but counts system items (held Q6)" {
+    It "skips hidden items, even the newest, without reporting them as problem or long paths, but counts system items (Q6 default, unchanged in 1.4.0)" {
         $Folder = New-OZOTestTree
         $Hidden = Join-Path -Path $Folder.FullName -ChildPath "hidden.bin"
         [System.IO.File]::WriteAllBytes($Hidden, (New-Object -TypeName Byte[] -ArgumentList 100))
@@ -215,9 +215,13 @@ Describe "Get-OZODirectorySummary review gaps (Contesta F3, F5, F7, F8, M03; Pau
         (Get-Item -LiteralPath $Hidden).Attributes = "Hidden"
         # Adding the file updated the folder's own write time, which the summary starts from; set it back
         (Get-Item -LiteralPath $Folder.FullName).LastWriteTime = [DateTime]::new(2019, 1, 1)
-        $Summary = Get-OZODirectorySummary -Path $Folder.FullName
+        $Summary = Get-OZODirectorySummary -Path $Folder.FullName -LongLength 1
         $Summary.totalSizeBytes | Should -Be 15
         $Summary.newestChildWriteTime | Should -Be ([DateTime]::new(2025, 5, 5, 5, 5, 5))
+        # Contesta's M47: a hidden item that was listed but couldn't be read would land in problemPaths
+        @($Summary.problemPaths).Count | Should -Be 0
+        @($Summary.longPaths).Count | Should -Be 4
+        @($Summary.longPaths | Where-Object { $_.Name -eq "hidden.bin" }).Count | Should -Be 0
         $System = Join-Path -Path $Folder.FullName -ChildPath "system.bin"
         [System.IO.File]::WriteAllBytes($System, (New-Object -TypeName Byte[] -ArgumentList 20))
         (Get-Item -LiteralPath $System).Attributes = "System"
@@ -276,5 +280,172 @@ Describe "Get-OZODirectorySummary review gaps (Contesta F3, F5, F7, F8, M03; Pau
             ForEach ($Junction in @($Loop, $Escape)) { If ([System.IO.Directory]::Exists($Junction)) { [System.IO.Directory]::Delete($Junction) } }
         }
         Test-Path -LiteralPath (Join-Path -Path $Outside.FullName -ChildPath "big.bin") | Should -BeTrue
+    }
+}
+
+Describe "Get-OZODirectorySummary follow-ups (Contesta M10, M05)" {
+    BeforeEach {
+        . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
+    }
+    It "lists a SID once when the folder's own access rules name it twice" {
+        $Folder = New-OZOTestTree
+        $Acl = Get-Acl -LiteralPath $Folder.FullName
+        $Sid = [System.Security.Principal.SecurityIdentifier]::new($script:ExplicitSid)
+        # Different rights and inheritance keep the two entries apart
+        $Acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($Sid, "Read", "None", "None", "Allow"))
+        $Acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($Sid, "Write", "ObjectInherit", "InheritOnly", "Allow"))
+        Set-Acl -LiteralPath $Folder.FullName -AclObject $Acl
+        @((Get-Acl -LiteralPath $Folder.FullName).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $script:ExplicitSid }).Count | Should -BeGreaterThan 1
+        $Sids = @((Get-OZODirectorySummary -Path $Folder.FullName).objectSIDs)
+        @($Sids | Where-Object { $_ -eq $script:ExplicitSid }).Count | Should -Be 1
+    }
+    It "reads a child named 'x[' (an invalid wildcard pattern) and its contents, without problem paths" {
+        $Folder = New-OZOTestFolder
+        [System.IO.File]::WriteAllBytes((Join-Path -Path $Folder.FullName -ChildPath "x["), [Byte[]]@(1, 2))
+        $Sub = New-Item -ItemType Directory -Path (Join-Path -Path $Folder.FullName -ChildPath "y[")
+        [System.IO.File]::WriteAllBytes((Join-Path -Path $Sub.FullName -ChildPath "z[.bin"), [Byte[]]@(1, 2, 3))
+        $Summary = Get-OZODirectorySummary -Path $Folder.FullName -LongLength 1
+        @($Summary.problemPaths).Count | Should -Be 0
+        $Summary.totalSizeBytes | Should -Be 5
+        @($Summary.longPaths).Count | Should -Be 3
+    }
+}
+
+Describe "Get-OZODirectorySummary -LiteralPath and -Force (Q5, Q6, opt-in in 1.4.0)" {
+    BeforeEach {
+        . (Join-Path -Path $PSScriptRoot -ChildPath "..\Support\Register-OZOFilesTestDoubles.ps1")
+    }
+    It "summarises an existing folder named 'Lab [1]', unescaped, with -LiteralPath and its aliases" {
+        $Folder = New-Item -ItemType Directory -Path (Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "Lab [1]")
+        [System.IO.File]::WriteAllBytes((Join-Path -Path $Folder.FullName -ChildPath "x [2].txt"), [Byte[]]@(1, 2))
+        ForEach ($Summary in @((Get-OZODirectorySummary -LiteralPath $Folder.FullName), (Get-OZODirectorySummary -PSPath $Folder.FullName), (Get-OZODirectorySummary -LP $Folder.FullName))) {
+            $Summary.Validates | Should -BeTrue
+            $Summary.Path | Should -Be $Folder.FullName
+            $Summary.totalSizeBytes | Should -Be 2
+            @($Summary.problemPaths).Count | Should -Be 0
+        }
+        $script:OZOTestLogMessages.Count | Should -Be 0
+    }
+    It "accepts a TestDrive: (PSDrive) path with -LiteralPath and stores the full path" {
+        $Parent = New-OZOTestFolder
+        $Folder = New-Item -ItemType Directory -Path (Join-Path -Path $Parent.FullName -ChildPath "Lab [1]")
+        $Summary = Get-OZODirectorySummary -LiteralPath ("TestDrive:\" + $Parent.Name + "\Lab [1]") -LongLength 10
+        $Summary.Validates | Should -BeTrue
+        $Summary.Path | Should -Be $Folder.FullName
+        $Summary.longLength | Should -Be 10
+    }
+    It "doesn't validate, and logs one error, for a -LiteralPath that doesn't exist, including an escaped one" {
+        $Folder = New-Item -ItemType Directory -Path (Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "Lab [1]")
+        $Escaped = [System.Management.Automation.WildcardPattern]::Escape($Folder.FullName)
+        $Summary = Get-OZODirectorySummary -LiteralPath $Escaped
+        $Summary.Validates | Should -BeFalse
+        @($script:OZOTestLogMessages) | Should -Be @("Error: " + $Escaped + " does not exist or is not readable.")
+    }
+    It "still reads -Path as wildcards: 'Lab [1]' unescaped doesn't validate, and a positional path binds to Path" {
+        $Folder = New-Item -ItemType Directory -Path (Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "Lab [1]")
+        [System.IO.File]::WriteAllBytes((Join-Path -Path $Folder.FullName -ChildPath "a.txt"), [Byte[]]@(1, 2))
+        (Get-OZODirectorySummary -Path $Folder.FullName).Validates | Should -BeFalse
+        $Positional = Get-OZODirectorySummary 5 ([System.Management.Automation.WildcardPattern]::Escape($Folder.FullName))
+        $Positional.Validates | Should -BeTrue
+        $Positional.longLength | Should -Be 5
+        $Positional.totalSizeBytes | Should -Be 2
+    }
+    It "includes hidden items, and the contents of hidden folders, with -Force, without reporting them as problem paths" {
+        $Folder = New-OZOTestTree
+        $Hidden = Join-Path -Path $Folder.FullName -ChildPath "hidden.bin"
+        [System.IO.File]::WriteAllBytes($Hidden, (New-Object -TypeName Byte[] -ArgumentList 100))
+        # Give the hidden file an explicit rule for a SID found nowhere else, before hiding it
+        $Acl = Get-Acl -LiteralPath $Hidden
+        $Acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new([System.Security.Principal.SecurityIdentifier]::new($script:ExplicitSid), "Read", "Allow"))
+        Set-Acl -LiteralPath $Hidden -AclObject $Acl
+        (Get-Item -LiteralPath $Hidden).LastWriteTime = [DateTime]::new(2026, 2, 2)
+        (Get-Item -LiteralPath $Hidden).Attributes = "Hidden"
+        $HiddenSub = New-Item -ItemType Directory -Path (Join-Path -Path $Folder.FullName -ChildPath "hiddensub")
+        [System.IO.File]::WriteAllBytes((Join-Path -Path $HiddenSub.FullName -ChildPath "inner.bin"), (New-Object -TypeName Byte[] -ArgumentList 1000))
+        (Get-Item -LiteralPath (Join-Path -Path $HiddenSub.FullName -ChildPath "inner.bin")).LastWriteTime = [DateTime]::new(2020, 1, 1)
+        $HiddenSub.LastWriteTime = [DateTime]::new(2020, 1, 1)
+        $HiddenSub.Attributes = "Hidden, Directory"
+        # Adding items updated the folder's own write time, which the summary starts from; set it back
+        (Get-Item -LiteralPath $Folder.FullName).LastWriteTime = [DateTime]::new(2019, 1, 1)
+        ForEach ($Summary in @((Get-OZODirectorySummary -Path $Folder.FullName -LongLength 1 -Force), (Get-OZODirectorySummary -LiteralPath $Folder.FullName -LongLength 1 -Force))) {
+            $Summary.Validates | Should -BeTrue
+            $Summary.totalSizeBytes | Should -Be 1115
+            $Summary.newestChildWriteTime | Should -Be ([DateTime]::new(2026, 2, 2))
+            @($Summary.problemPaths).Count | Should -Be 0
+            @($Summary.longPaths | ForEach-Object { $_.Name } | Sort-Object) | Should -Be @("a.txt", "b.txt", "c.txt", "hidden.bin", "hiddensub", "inner.bin", "sub")
+            $Summary.objectSIDs | Should -Contain $script:ExplicitSid
+        }
+        # Default unchanged: neither hidden item, nor the hidden folder's contents, nor the hidden file's SID
+        $Default = Get-OZODirectorySummary -Path $Folder.FullName -LongLength 1
+        $Default.totalSizeBytes | Should -Be 15
+        @($Default.longPaths).Count | Should -Be 4
+        @($Default.problemPaths).Count | Should -Be 0
+        $Default.objectSIDs | Should -Not -Contain $script:ExplicitSid
+    }
+    It "finishes with -Force, and doesn't count the target, with a junction loop and a hidden junction that leads outside" {
+        $Folder = New-OZOTestTree
+        $Outside = New-OZOTestFolder
+        [System.IO.File]::WriteAllBytes((Join-Path -Path $Outside.FullName -ChildPath "big.bin"), (New-Object -TypeName Byte[] -ArgumentList 1000))
+        $Loop = Join-Path -Path $Folder.FullName -ChildPath "sub\loop"
+        $Escape = Join-Path -Path $Folder.FullName -ChildPath "escape"
+        $null = New-Item -ItemType Junction -Path $Loop -Target $Folder.FullName
+        $EscapeItem = New-Item -ItemType Junction -Path $Escape -Target $Outside.FullName
+        $EscapeItem.Attributes = $EscapeItem.Attributes -bor [System.IO.FileAttributes]::Hidden
+        Try {
+            $Summary = Get-OZODirectorySummary -LiteralPath $Folder.FullName -Force
+            $Summary.Validates | Should -BeTrue
+            $Summary.totalSizeBytes | Should -Be 15
+            @($Summary.problemPaths).Count | Should -Be 0
+            @($Summary.longPaths | Where-Object { $_.FullName -like ($Escape + "\*") -or $_.FullName -like ($Loop + "\*") }).Count | Should -Be 0
+        } Finally {
+            # Remove the junctions themselves, never their targets
+            ForEach ($Junction in @($Loop, $Escape)) { If ([System.IO.Directory]::Exists($Junction)) { [System.IO.Directory]::Delete($Junction) } }
+        }
+        Test-Path -LiteralPath (Join-Path -Path $Outside.FullName -ChildPath "big.bin") | Should -BeTrue
+    }
+    It "doesn't validate a hidden folder given as the path without -Force, and logs an error (unchanged in 1.4.0)" {
+        $Folder = New-OZOTestTree
+        (Get-Item -LiteralPath $Folder.FullName).Attributes = "Hidden, Directory"
+        (Get-OZODirectorySummary -LiteralPath $Folder.FullName).Validates | Should -BeFalse
+        (Get-OZODirectorySummary -Path $Folder.FullName).Validates | Should -BeFalse
+        (Invoke-OZOInModule -ScriptBlock { Param ($P) [OZODirectorySummary]::new(1, $P) } -ArgumentList $Folder.FullName).Validates | Should -BeFalse
+        (Invoke-OZOInModule -ScriptBlock { Param ($P) [OZODirectorySummary]::new(1, $P, $true, $false) } -ArgumentList $Folder.FullName).Validates | Should -BeFalse
+        $script:OZOTestLogMessages.Count | Should -Be 4
+    }
+    It "summarises a hidden folder given as the path with -Force, as Get-Item -Force finds it (D10)" {
+        $Folder = New-OZOTestTree
+        (Get-Item -LiteralPath $Folder.FullName).Attributes = "Hidden, Directory"
+        $FromClass = Invoke-OZOInModule -ScriptBlock { Param ($P) [OZODirectorySummary]::new(256, $P, $false, $true) } -ArgumentList $Folder.FullName
+        ForEach ($Summary in @((Get-OZODirectorySummary -LiteralPath $Folder.FullName -Force), (Get-OZODirectorySummary -Path $Folder.FullName -Force), $FromClass)) {
+            $Summary.Validates | Should -BeTrue
+            $Summary.Path | Should -Be $Folder.FullName
+            $Summary.totalSizeBytes | Should -Be 15
+            $Summary.newestChildWriteTime | Should -Be ([DateTime]::new(2025, 5, 5, 5, 5, 5))
+            @($Summary.problemPaths).Count | Should -Be 0
+            @($Summary.objectSIDs).Count | Should -BeGreaterThan 0
+        }
+        $script:OZOTestLogMessages.Count | Should -Be 0
+    }
+    It "summarises a hidden folder named 'Lab [1]' with -LiteralPath and -Force, and with an escaped -Path and -Force" {
+        $Folder = New-Item -ItemType Directory -Path (Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "Lab [1]")
+        [System.IO.File]::WriteAllBytes((Join-Path -Path $Folder.FullName -ChildPath "x.txt"), [Byte[]]@(1, 2))
+        $Folder.Attributes = "Hidden, Directory"
+        ForEach ($Summary in @((Get-OZODirectorySummary -LiteralPath $Folder.FullName -Force), (Get-OZODirectorySummary -Path ([System.Management.Automation.WildcardPattern]::Escape($Folder.FullName)) -Force))) {
+            $Summary.Validates | Should -BeTrue
+            $Summary.Path | Should -Be $Folder.FullName
+            $Summary.totalSizeBytes | Should -Be 2
+        }
+        (Get-OZODirectorySummary -LiteralPath $Folder.FullName).Validates | Should -BeFalse
+    }
+    It "keeps the four-argument constructor's defaults the same as the two-argument constructor's" {
+        $Folder = New-OZOTestTree
+        $Hidden = Join-Path -Path $Folder.FullName -ChildPath "hidden.bin"
+        [System.IO.File]::WriteAllBytes($Hidden, [Byte[]]@(1))
+        (Get-Item -LiteralPath $Hidden).Attributes = "Hidden"
+        $Two = Invoke-OZOInModule -ScriptBlock { Param ($P) [OZODirectorySummary]::new(1, $P) } -ArgumentList $Folder.FullName
+        $Four = Invoke-OZOInModule -ScriptBlock { Param ($P) [OZODirectorySummary]::new(1, $P, $false, $false) } -ArgumentList $Folder.FullName
+        $Two.totalSizeBytes | Should -Be 15
+        $Four.totalSizeBytes | Should -Be 15
+        @($Two.longPaths).Count | Should -Be @($Four.longPaths).Count
     }
 }

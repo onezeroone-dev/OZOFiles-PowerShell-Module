@@ -18,6 +18,54 @@ BeforeAll {
         "Test-OZOPath",
         "Test-OZOZoneIdentifier"
     )
+
+    Function Get-OZOTestBypassConstruct {
+        <#
+            .SYNOPSIS
+            Lists the constructs in a script's syntax tree that could write a file without passing the command and static .NET inventories (Contesta's B1-B4).
+            .DESCRIPTION
+            Returns one string for each: a redirection to a file (anything but $null) (B1); a using statement, which lets a short type name such as [File] hide from the inventories (B2); a cast, a type constraint or -as to a System.IO type (B3), so that a new one gets reviewed; an instance method call whose name opens, creates, writes, moves or deletes (B3: for example, on a FileInfo made by a cast); and the Activator type, or a CreateInstance, InvokeMember or Invoke call (B4). Each string names the function it's in, or "(class)" or "(script)".
+            .PARAMETER Ast
+            The syntax tree to search.
+        #>
+        [CmdletBinding()]
+        [OutputType([String])]
+        Param (
+            [Parameter(Mandatory = $true)][System.Management.Automation.Language.Ast]$Ast
+        )
+        $Results = [System.Collections.Generic.List[String]]::new()
+        $OwnerOf = {
+            Param ($Node)
+            $Owner = $Node.Parent
+            While ($null -ne $Owner -and $Owner -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and $Owner -isnot [System.Management.Automation.Language.TypeDefinitionAst]) { $Owner = $Owner.Parent }
+            If ($null -eq $Owner) { "(script)" } ElseIf ($Owner -is [System.Management.Automation.Language.TypeDefinitionAst]) { "(class)" } Else { $Owner.Name }
+        }
+        # B1: redirection to anything but $null
+        ForEach ($Node in @($Ast.FindAll({ Param ($N) $N -is [System.Management.Automation.Language.FileRedirectionAst] }, $true))) {
+            If (-not ($Node.Location -is [System.Management.Automation.Language.VariableExpressionAst] -and $Node.Location.VariablePath.UserPath -eq "null")) { $Results.Add("redirection " + $Node.Extent.Text + " in " + (& $OwnerOf $Node)) }
+        }
+        # B2: using statements
+        ForEach ($Node in @($Ast.FindAll({ Param ($N) $N -is [System.Management.Automation.Language.UsingStatementAst] }, $true))) { $Results.Add("using " + $Node.Extent.Text) }
+        # B3: casts, type constraints and -as to System.IO types
+        ForEach ($Node in @($Ast.FindAll({ Param ($N) $N -is [System.Management.Automation.Language.ConvertExpressionAst] }, $true))) {
+            If ($Node.Type.TypeName.FullName -match '^(System\.)?IO\.') { $Results.Add("cast " + ($Node.Type.TypeName.FullName -replace '^System\.', '') + " in " + (& $OwnerOf $Node)) }
+        }
+        ForEach ($Node in @($Ast.FindAll({ Param ($N) $N -is [System.Management.Automation.Language.BinaryExpressionAst] -and $N.Operator -eq "As" }, $true))) {
+            If ($Node.Right.Extent.Text -match '(System\.)?IO\.') { $Results.Add("as " + $Node.Right.Extent.Text + " in " + (& $OwnerOf $Node)) }
+        }
+        # B3: instance methods that open, create, write, move or delete
+        ForEach ($Node in @($Ast.FindAll({ Param ($N) $N -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and -not $N.Static }, $true))) {
+            If ($Node.Member.Extent.Text -match '^(Open|OpenWrite|OpenText|Create|CreateText|CreateSubdirectory|AppendText|Write|WriteAllBytes|WriteAllText|WriteAllLines|Delete|MoveTo|CopyTo|Replace|Encrypt|Decrypt|SetAccessControl|SetLength)$') { $Results.Add("method ." + $Node.Member.Extent.Text + " in " + (& $OwnerOf $Node)) }
+        }
+        # B4: Activator, and reflection calls that run a member found at run time
+        ForEach ($Node in @($Ast.FindAll({ Param ($N) $N -is [System.Management.Automation.Language.TypeExpressionAst] -or $N -is [System.Management.Automation.Language.TypeConstraintAst] }, $true))) {
+            If ($Node.TypeName.FullName -match '^(System\.)?Activator$') { $Results.Add("type Activator in " + (& $OwnerOf $Node)) }
+        }
+        ForEach ($Node in @($Ast.FindAll({ Param ($N) $N -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true))) {
+            If ($Node.Member.Extent.Text -match '^(CreateInstance|CreateInstanceFrom|InvokeMember|Invoke)$') { $Results.Add("call ." + $Node.Member.Extent.Text + " in " + (& $OwnerOf $Node)) }
+        }
+        return $Results.ToArray()
+    }
 }
 
 Describe "Module files" {
@@ -51,11 +99,11 @@ Describe "Module files" {
     It "sets strict mode in the .psm1" {
         (Get-Content -LiteralPath $OZOTestPsm1Path -Raw) | Should -Match '(?m)^Set-StrictMode -Version Latest\r?$'
     }
-    It "carries the GPL-2.0-only notice and SPDX identifier at the top of the .psm1" {
+    It "carries the GPL-3.0-only notice and SPDX identifier at the top of the .psm1" {
         $Head = @(Get-Content -LiteralPath $OZOTestPsm1Path -TotalCount 6)
         $Head[0] | Should -Match '^# Copyright \(C\) 2025-\d{4} Andy Lievertz$'
-        ($Head -join "`n") | Should -Match 'version 2 only \(GPL-2\.0-only\)'
-        $Head[5] | Should -BeExactly '# SPDX-License-Identifier: GPL-2.0-only'
+        ($Head -join "`n") | Should -Match 'version 3 only \(GPL-3\.0-only\)'
+        $Head[5] | Should -BeExactly '# SPDX-License-Identifier: GPL-3.0-only'
     }
     It "ships a copy of the repository LICENSE in the module folder" {
         $ModuleLicense = Join-Path -Path (Split-Path -Path $OZOTestPsd1Path -Parent) -ChildPath "LICENSE"
@@ -79,12 +127,15 @@ Describe "Module manifest" {
         $script:Manifest.CompatiblePSEditions | Should -Contain "Desktop"
         $script:Manifest.CompatiblePSEditions | Should -Contain "Core"
     }
-    It "states the copyright holder and GPL-2.0-only" {
+    It "states the copyright holder and GPL-3.0-only" {
         $script:Manifest.Copyright | Should -Match '^Copyright \(C\) 2025-\d{4} Andy Lievertz\.'
-        $script:Manifest.Copyright | Should -Match 'GPL-2\.0-only'
+        $script:Manifest.Copyright | Should -Match 'GPL-3\.0-only'
+    }
+    It "doesn't require OZO, whose commands the module doesn't call (Q8, dropped in 1.4.0)" {
+        @($script:Manifest.RequiredModules | Where-Object { $_.ModuleName -eq "OZO" }).Count | Should -Be 0
+        @($script:Manifest.RequiredModules).Count | Should -Be 1
     }
     It "still requires <Name> <Version> or later" -ForEach @(
-        @{ Name = "OZO"; Version = "1.6.0" }
         @{ Name = "OZOLogger"; Version = "1.1.0" }
     ) {
         $Required = @($script:Manifest.RequiredModules | Where-Object { $_.ModuleName -eq $Name })
@@ -160,6 +211,14 @@ Describe "Public API (backwards compatibility guard)" {
         @{ Function = "Test-OZOAdminOnlyAcl"; Name = "RequireAdminOwner"; Type = "System.Management.Automation.SwitchParameter"; Mandatory = $false }
         @{ Function = "Test-OZOAdminOnlyAcl"; Name = "AclObject"; Type = "System.Security.AccessControl.FileSystemSecurity"; Mandatory = $true }
         @{ Function = "Test-OZOZoneIdentifier"; Name = "LiteralPath"; Type = "System.String"; Mandatory = $true }
+        @{ Function = "Get-OZOChildWriteTime"; Name = "LiteralPath"; Type = "System.String"; Mandatory = $true }
+        @{ Function = "Get-OZOChildWriteTime"; Name = "Force"; Type = "System.Management.Automation.SwitchParameter"; Mandatory = $false }
+        @{ Function = "Get-OZODirectorySummary"; Name = "LiteralPath"; Type = "System.String"; Mandatory = $true }
+        @{ Function = "Get-OZODirectorySummary"; Name = "Force"; Type = "System.Management.Automation.SwitchParameter"; Mandatory = $false }
+        @{ Function = "Get-OZOFileIsLocked"; Name = "LiteralPath"; Type = "System.String[]"; Mandatory = $true }
+        @{ Function = "Get-OZOFileToBase64"; Name = "LiteralPath"; Type = "System.String"; Mandatory = $true }
+        @{ Function = "Set-OZOBase64ToFile"; Name = "LiteralPath"; Type = "System.String"; Mandatory = $true }
+        @{ Function = "Test-OZOPath"; Name = "LiteralPath"; Type = "System.String"; Mandatory = $true }
     ) {
         $Parameter = (Get-Command -Name $Function).Parameters[$Name]
         $Parameter | Should -Not -BeNullOrEmpty
@@ -191,6 +250,37 @@ Describe "Public API (backwards compatibility guard)" {
     It "keeps the FullName and PSPath aliases of Get-OZOFileIsLocked -Path" {
         (Get-Command -Name Get-OZOFileIsLocked).Parameters["Path"].Aliases | Should -Contain "FullName"
         (Get-Command -Name Get-OZOFileIsLocked).Parameters["Path"].Aliases | Should -Contain "PSPath"
+    }
+    It "keeps the positional parameters of <Function> (<Expected>), with Path the default parameter set" -ForEach @(
+        @{ Function = "Get-OZOChildWriteTime"; Expected = "Path=0" }
+        @{ Function = "Get-OZODirectorySummary"; Expected = "LongLength=0,Path=1" }
+        @{ Function = "Get-OZOFileIsLocked"; Expected = "Path=0" }
+        @{ Function = "Get-OZOFileToBase64"; Expected = "Path=0" }
+        @{ Function = "Set-OZOBase64ToFile"; Expected = "Base64=0,Path=1" }
+        @{ Function = "Test-OZOPath"; Expected = "Path=0" }
+    ) {
+        # Version 1.3.0 had one parameter set, whose positions came from the order of declaration; 1.4.0 states them, because a parameter set turns that off
+        $Command = Get-Command -Name $Function
+        $Command.DefaultParameterSet | Should -Be "Path"
+        $Set = $Command.ParameterSets | Where-Object { $_.Name -eq "Path" }
+        (@($Set.Parameters | Where-Object { $_.Position -ge 0 } | Sort-Object -Property Position | ForEach-Object { $_.Name + "=" + $_.Position }) -join ",") | Should -Be $Expected
+    }
+    It "adds -LiteralPath to <Function> as a named-only parameter, in its own parameter set, that takes no pipeline input, with aliases <Aliases>" -ForEach @(
+        @{ Function = "Get-OZOChildWriteTime"; Aliases = "LP,PSPath" }
+        @{ Function = "Get-OZODirectorySummary"; Aliases = "LP,PSPath" }
+        @{ Function = "Get-OZOFileIsLocked"; Aliases = "LP" }
+        @{ Function = "Get-OZOFileToBase64"; Aliases = "LP,PSPath" }
+        @{ Function = "Set-OZOBase64ToFile"; Aliases = "LP,PSPath" }
+        @{ Function = "Test-OZOPath"; Aliases = "LP,PSPath" }
+    ) {
+        # Binding PSPath by property name would take piped Get-ChildItem output from Path (checked on 5.1 and 7), so LiteralPath takes no pipeline input
+        $Parameter = (Get-Command -Name $Function).Parameters["LiteralPath"]
+        (@($Parameter.Aliases | Sort-Object) -join ",") | Should -Be $Aliases
+        @($Parameter.ParameterSets.Keys) | Should -Be @("LiteralPath")
+        $Attributes = @($Parameter.Attributes | Where-Object { $_ -is [System.Management.Automation.ParameterAttribute] })
+        @($Attributes | Where-Object { $_.ValueFromPipeline -or $_.ValueFromPipelineByPropertyName }).Count | Should -Be 0
+        @($Attributes | Where-Object { $_.Position -ge 0 }).Count | Should -Be 0
+        (Get-Command -Name $Function).Parameters["Path"].ParameterSets.Keys | Should -Not -Contain "LiteralPath"
     }
 }
 
@@ -322,13 +412,39 @@ Describe "Test safety layer" {
             "IO.Directory::CreateDirectory in New-OZOFilesDirectoryWithAcl",
             "IO.DirectoryInfo::new in New-OZOFilesDirectoryWithAcl",
             "IO.File::Open in Get-OZOFileIsLocked",
-            "IO.File::Open in Test-OZOFilesReadable",
+            "IO.File::Open in Test-OZOFilesFileOpen",
             "IO.File::WriteAllBytes in Write-OZOFilesByteArray",
             "IO.FileStream::new in New-OZOFilesProbeFile",
             "IO.FileSystemAclExtensions::Create in New-OZOFilesDirectoryWithAcl"
         ) | Sort-Object)
         # No stream or writer objects are made with New-Object either
         @($Ast.FindAll({ Param ($Node) $Node -is [System.Management.Automation.Language.CommandAst] -and $Node.GetCommandName() -eq "New-Object" }, $true)).Count | Should -Be 0
+    }
+    It "has only the known casts to System.IO types, and no redirection to a file, using statement, file-writing instance method or Activator (Contesta B1-B4)" {
+        $Ast = [System.Management.Automation.Language.Parser]::ParseFile($OZOTestPsm1Path, [ref]$null, [ref]$null)
+        @(Get-OZOTestBypassConstruct -Ast $Ast | Sort-Object) | Should -Be (@(
+            "cast IO.FileAccess in Test-OZOFilesFileOpen",
+            "cast IO.FileAttributes in Test-OZOFilesReparsePoint",
+            "cast IO.FileShare in Test-OZOFilesFileOpen",
+            "cast IO.FileSystemInfo in Test-OZOPath"
+        ) | Sort-Object)
+    }
+    It "finds each bypass of the inventories in a sample: <Name>" -ForEach @(
+        # Parsed in memory, never run or written to disk
+        @{ Name = "B1 redirection"; Text = 'Function F { "x" > $Path }'; Expected = "redirection*in F" }
+        @{ Name = "B1 appending redirection"; Text = 'Function F { "x" 2>> "C:\log.txt" }'; Expected = "redirection*in F" }
+        @{ Name = "B2 using namespace"; Text = 'using namespace System.IO' + "`n" + 'Function F { [File]::Exists("x") }'; Expected = "using using namespace System.IO" }
+        @{ Name = "B3 cast then Create"; Text = 'Function F { ([System.IO.FileInfo]$Path).Create() }'; Expected = "cast IO.FileInfo in F" }
+        @{ Name = "B3 type-constrained variable then Delete"; Text = 'Function F { [IO.FileInfo] $f = $Path; $f.Delete() }'; Expected = "method .Delete in F" }
+        @{ Name = "B3 -as then OpenWrite"; Text = 'Function F { ($Path -as [System.IO.FileInfo]).OpenWrite() }'; Expected = "as *IO.FileInfo* in F" }
+        @{ Name = "B4 Activator"; Text = 'Function F { [System.Activator]::CreateInstance([System.IO.FileStream], @($Path, 2)) }'; Expected = "type Activator in F" }
+        @{ Name = "B4 reflection Invoke"; Text = 'Function F { [System.IO.File].GetMethod("WriteAllBytes").Invoke($null, @($Path, $b)) }'; Expected = "call .Invoke in F" }
+        @{ Name = "B4 in a class method"; Text = 'Class C { [Void] M() { [Activator]::CreateInstance([Object]) } }'; Expected = "type Activator in M" }
+    ) {
+        $Errors = $null
+        $Sample = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$null, [ref]$Errors)
+        @($Errors).Count | Should -Be 0
+        @(Get-OZOTestBypassConstruct -Ast $Sample | Where-Object { $_ -like $Expected }).Count | Should -BeGreaterThan 0
     }
     It "reaches the class methods with the Write-OZOProvider double" {
         $null = Get-OZODirectorySummary -Path (Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "missing")

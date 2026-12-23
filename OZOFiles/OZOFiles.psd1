@@ -7,7 +7,7 @@
     # Script module or binary module file associated with this manifest.
     RootModule = 'OZOFiles.psm1'
     # Version number of this module.
-    ModuleVersion = '1.3.0'
+    ModuleVersion = '1.4.0'
     # Supported PSEditions
     CompatiblePSEditions = @('Desktop', 'Core')
     # ID used to uniquely identify this module
@@ -17,7 +17,7 @@
     # Company or vendor of this module
     CompanyName = 'One Zero One'
     # Copyright statement for this module
-    Copyright = 'Copyright (C) 2025-2026 Andy Lievertz. Licensed under the GNU General Public License, version 2 only (GPL-2.0-only).'
+    Copyright = 'Copyright (C) 2025-2026 Andy Lievertz. Licensed under the GNU General Public License, version 3 only (GPL-3.0-only).'
     # Description of the functionality provided by this module
     Description = 'One Zero One file management functions.'
     # Minimum version of the Windows PowerShell engine required by this module
@@ -38,11 +38,6 @@
     # ProcessorArchitecture = ''
     # Modules that must be imported into the global environment prior to importing this module
     RequiredModules = @(
-        @{
-            ModuleName    = 'OZO'
-            GUID          = 'c3ef00b7-bd75-482f-bbe1-9291799943b9'
-            ModuleVersion = "1.6.0"
-        },
         @{
             ModuleName    = 'OZOLogger'
             GUID          = 'bfac40de-f4c1-4607-b0e6-ebd1ce8ca9a3'

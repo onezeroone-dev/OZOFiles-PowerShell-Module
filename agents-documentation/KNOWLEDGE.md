@@ -96,19 +96,21 @@ open questions in D4).
   block); `Get-OZOFileIsLocked -Path @(a,b)` returned one wrong True.
 - **Fixed:** a `# Parameters` comment right after `#>` corrupted
   `Get-OZOFileIsLocked`'s `.LINK`.
-- **Held (Q1):** `Test-OZOPath` on a file: normal file readable True,
+- **Fixed in 1.4.0 (Q1, D10); was held:** `Test-OZOPath` on a file: normal file readable True,
   writable **False**; read-only file readable **False**, writable **True**.
-- **Held (Q2):** `Test-OZOPath` says an empty folder isn't readable.
-- **Held (Q3):** `Test-OZOPath -Writable -WhatIf` returns False (probe
-  skipped).
-- **Held (Q4):** `Get-OZOFileIsLocked` returns True for a read-only file.
-- **Held (Q5):** public path parameters use `-Path` (wildcard) semantics, so
+- **Fixed in 1.4.0 (Q2, D10); was held:** `Test-OZOPath` said an empty folder isn't readable.
+- **Fixed in 1.4.0 (Q3, D10); was held:** `Test-OZOPath -Writable -WhatIf`
+  returned False (probe skipped).
+- **Kept (Q4, D10):** `Get-OZOFileIsLocked` returns True for a read-only
+  file, as its help (since 1.2.0) documents: it means "can't be opened for
+  writing".
+- **Opt-in in 1.4.0 (Q5, D10): `-LiteralPath`; `-Path` keeps this:** public path parameters use `-Path` (wildcard) semantics, so
   a user-supplied path containing `[` or `]` fails.
-- **Held (Q6):** `Get-ChildItem` without `-Force` skips hidden and system
+- **Opt-in in 1.4.0 (Q6, D10): `-Force`; the default keeps this:** `Get-ChildItem` without `-Force` skips hidden and system
   items in `Get-OZODirectorySummary` and `Get-OZOChildWriteTime`, and
   access-denied folders are written as errors rather than recorded as
   problem paths.
-- **Held (Q7):** `Set-OZOBase64ToFile` with invalid Base-64 raises a
+- **Kept (Q7, D10):** `Set-OZOBase64ToFile` with invalid Base-64 raises a
   `MethodInvocationException` wrapping a `FormatException`: terminating
   inside a caller's `try` or with `-ErrorAction Stop`; otherwise it writes
   the error and returns False (before fix D5 it returned True if a file
@@ -130,7 +132,7 @@ open questions in D4).
   box (create allowed, delete denied) now reports True (1.1.0: False plus a
   leftover file). `Set-OZOBase64ToFile` escapes the folder for its check
   (L1) and refuses non-FileSystem and `\\?\`/`\\.\` paths (L3).
-- **Held (D6):** `Set-OZOBase64ToFile` to an alternate data stream
+- **Fixed in 1.4.0 (D10); was held (D6):** `Set-OZOBase64ToFile` to an alternate data stream
   (`f.txt:name`): pwsh 7 writes the stream and returns True; 5.1 raises
   `NotSupportedException` (False outside a `try`).
 - **Verified:** `Get-ChildItem -Recurse` follows no junctions in 5.1 or 7
@@ -209,3 +211,21 @@ True for a dangling junction, 5.1 and 7), T14 (first device check: the
 second, after GetFullPath, always catches it; GetFullPath keeps `\\?\` in
 both editions), T37 (IsPathRooted: FileSystem provider paths are always
 rooted). **Survived, open:** none.
+
+## 1.4.0 facts (2026-12-22)
+
+- **Verified (Pshelly):** adding parameter sets made `-Path` named-only;
+  1.3.0 positions are restated explicitly (Path=0; Get-OZODirectorySummary
+  LongLength=0, Path=1; Set-OZOBase64ToFile Base64=0, Path=1) and pinned in
+  `Module.Tests.ps1`. `-LiteralPath` takes no pipeline input, because a
+  `PSPath`-by-property binding would take piped `Get-ChildItem` output
+  from `-Path`. General entries: `~/Git/Orchestrator/claude/knowledge/powershell-pitfalls.md`.
+- **Verified (Pshelly):** `Get-OZOChildWriteTime` relied on the old Q2
+  result (empty folder unreadable) for its 1970 answer; it now checks for
+  children itself.
+- **Verified (Pshelly):** the device-path tests use colon-free UNC forms
+  (`\\?\UNC\localhost\C$\...`), because the stream check alone catches
+  `C:` forms and would hide a removed device check (N04).
+- **Inferred (Pshelly, not run):** a script module doesn't see a caller's
+  local `$WhatIfPreference`, so a test setting it locally can't exercise
+  `-WhatIf`; pass `-WhatIf` explicitly.

@@ -6,12 +6,23 @@ Gets a summary of a folder and everything under it.
 
 ## Syntax
 
-### Default (Default)
+### Path (Default)
 
 ```Syntax
 Get-OZODirectorySummary
     [[-LongLength] <Int32>]
     [-Path] <String>
+    [-Force]
+    [<CommonParameters>]
+```
+
+### LiteralPath
+
+```Syntax
+Get-OZODirectorySummary
+    [[-LongLength] <Int32>]
+    -LiteralPath <String>
+    [-Force]
     [<CommonParameters>]
 ```
 
@@ -25,7 +36,7 @@ The `Get-OZODirectorySummary` function returns an [OZODirectorySummary](OZODirec
 - the items that couldn't be read, each with the error;
 - the security identifiers (SIDs) in the access rules of the folder, and in the explicit (not inherited) access rules of the items under it.
 
-Hidden items are skipped; system items that aren't also hidden are included.
+Hidden items are skipped unless you use the `Force` parameter, which also accepts a hidden folder as the path. System items that aren't hidden are always included.
 
 Check the object's `Validates` property first. If it is False, the path doesn't exist or can't be read, an Error event naming the path was written to the event log, and the other properties keep their default values.
 
@@ -78,7 +89,75 @@ False
 
 This command returns False, because the folder doesn't exist. The function also writes an Error event that contains the path to the event log.
 
+### Example 4: Summarise a folder whose name contains brackets, with its hidden items
+
+```powershell
+$Folder = New-Item -ItemType Directory -Path (Join-Path -Path $env:TEMP -ChildPath "Lab [1]") -Force
+Set-Content -LiteralPath (Join-Path -Path $Folder.FullName -ChildPath "hidden.txt") -Value "OZO"
+(Get-Item -LiteralPath (Join-Path -Path $Folder.FullName -ChildPath "hidden.txt")).Attributes = "Hidden"
+(Get-OZODirectorySummary -LiteralPath $Folder.FullName).totalSizeBytes
+(Get-OZODirectorySummary -LiteralPath $Folder.FullName -Force).totalSizeBytes
+```
+
+```Output
+0
+5
+```
+
+These commands create a folder named `Lab [1]` with one hidden 5-byte file, and then summarise it twice. `LiteralPath` takes `[` and `]` literally. Without `Force`, the hidden file is skipped; with it, the file is counted. To remove the folder afterwards, run `Remove-Item -LiteralPath (Join-Path -Path $env:TEMP -ChildPath "Lab [1]") -Recurse -Force`.
+
 ## Parameters
+
+### -Force
+
+Includes hidden items under the folder, and accepts a hidden folder as the path, as `Get-Item -Force` does. Without it, hidden items are skipped, and a hidden folder given as the path is treated as one that doesn't exist. System items that aren't hidden are included either way.
+
+#### Parameter properties
+
+| | |
+|---|---|
+| Type: | SwitchParameter |
+| Default value: | False |
+| Supports wildcards: | False |
+| DontShow: | False |
+
+#### Parameter sets
+
+(All)
+
+| | |
+|---|---|
+| Position: | Named |
+| Mandatory: | False |
+| Value from pipeline: | False |
+| Value from pipeline by property name: | False |
+| Value from remaining arguments: | False |
+
+### -LiteralPath
+
+Specifies the folder to summarise. Characters such as `[` and `]` are taken literally.
+
+#### Parameter properties
+
+| | |
+|---|---|
+| Type: | String |
+| Default value: | None |
+| Supports wildcards: | False |
+| DontShow: | False |
+| Aliases: | PSPath, LP |
+
+#### Parameter sets
+
+LiteralPath
+
+| | |
+|---|---|
+| Position: | Named |
+| Mandatory: | True |
+| Value from pipeline: | False |
+| Value from pipeline by property name: | False |
+| Value from remaining arguments: | False |
 
 ### -LongLength
 
@@ -107,7 +186,7 @@ Specifies the number of characters from which a full path counts as long. The de
 
 ### -Path
 
-Specifies the folder to summarise.
+Specifies the folder to summarise. Characters such as `[` and `]` are wildcard characters.
 
 #### Parameter properties
 
@@ -115,12 +194,12 @@ Specifies the folder to summarise.
 |---|---|
 | Type: | String |
 | Default value: | None |
-| Supports wildcards: | False |
+| Supports wildcards: | True |
 | DontShow: | False |
 
 #### Parameter sets
 
-(All)
+Path
 
 | | |
 |---|---|
@@ -152,14 +231,9 @@ This function returns an [OZODirectorySummary](OZODirectorySummary.md) object.
 - The function only reads; it never writes to the folder it summarises.
 - When the path doesn't exist or can't be read, an Error event that contains the path is written through [OZOLogger](https://github.com/onezeroone-dev/OZOLogger-PowerShell-Module/blob/main/README.md): to the One Zero One provider when it is available, and otherwise to the Microsoft-Windows-PowerShell provider with event ID 4100. Paths can contain user names; see [Logging](../README.md#logging).
 - `objectSIDs` holds SIDs, which identify people and groups in your directory, and the path properties can contain user names. Treat the object like any other report about people.
-- Folders under `Path` that can't be listed are written to the error stream and skipped, rather than added to `problemPaths`.
-
-### Known issues
-
-These results are kept unchanged for now, so that existing scripts keep working:
-
-- Hidden items are skipped, so they aren't counted in `totalSizeBytes`, `longPaths` or `objectSIDs`.
-- Characters such as `[` and `]` in `Path` are treated as wildcard characters, so a folder whose name contains them may not be found.
+- Folders under the folder that can't be listed are written to the error stream and skipped, rather than added to `problemPaths`.
+- Without `Force`, hidden items aren't counted in `totalSizeBytes`, `longPaths` or `objectSIDs`, and aren't reported as problem paths.
+- Characters such as `[` and `]` in `Path` are wildcard characters, so a folder whose name contains them may not be found. Use `LiteralPath` to take them literally.
 
 ## Related Links
 

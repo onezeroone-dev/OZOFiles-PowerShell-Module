@@ -23,10 +23,15 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` pending · `[-]` dropped
   TestDrive with guard mocks; Contesta Green and sound, releasable.
 - [x] **M5: Release 1.2.0** (2026-12-08): merged and released on GitHub;
   on the PowerShell Gallery, fully signed, verified by the consultant.
-- [ ] **M6: Test follow-ups** from Contesta's final audit (STATUS step 2).
+- [x] **M6: Test follow-ups** from Contesta's final audit (2026-12-22, in M7
+  step 2; each survivor killed when replayed, LOG.md).
+- [~] **M7: Release 1.4.0** (from 2026-12-22): the held behaviour settled (D10),
+  GPL-3.0-only. Plan:
+  [plans/ozofiles-powershell-module-release-1-4-0-plan-1.md](plans/ozofiles-powershell-module-release-1-4-0-plan-1.md)
 
 ## Plan variants
 
 | Plan file | Status | Notes |
 |---|---|---|
-| `plans/ozofiles-powershell-module-onboarding-plan-1.md` | Selected | Onboarding plan written by Pshelly, 2026-12-04 |
+| `plans/ozofiles-powershell-module-onboarding-plan-1.md` | Done 2026-12-08 | Onboarding plan written by Pshelly, 2026-12-04 |
+| `plans/ozofiles-powershell-module-release-1-4-0-plan-1.md` | In progress 2026-12-22 (steps 1-2 done) | 1.4.0: D10 and the test follow-ups |

@@ -31,6 +31,15 @@ Describe "Test-OZOZoneIdentifier" {
         $Output.Count | Should -Be 1
         $Output[0] | Should -BeFalse
     }
+    It "returns False, without an error, for a missing path with brackets: '<Name>' (Contesta 1.4.0; Windows PowerShell 5.1 returned True)" -ForEach @(
+        @{ Name = "x [1].iso" }
+        @{ Name = "missing [1]\x.iso" }
+    ) {
+        # In Windows PowerShell 5.1, Get-Item -LiteralPath -Stream returns nothing, with no error, for these paths
+        $Output = @(Test-OZOZoneIdentifier -LiteralPath (Join-Path -Path $script:Folder.FullName -ChildPath $Name) 2>&1)
+        $Output.Count | Should -Be 1
+        $Output[0] | Should -BeFalse
+    }
     It "takes brackets literally: '<Marked>' is marked and '<Unmarked>' isn't" -ForEach @(
         @{ Marked = "a[1].iso"; Unmarked = "a1.iso" }
         @{ Marked = "b1.iso"; Unmarked = "b[1].iso" }
