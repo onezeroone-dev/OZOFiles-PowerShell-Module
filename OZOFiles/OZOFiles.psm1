@@ -1671,7 +1671,7 @@ Function Test-OZOPath {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Test-OZOPath.md
         .NOTES
-        Testing a folder with Writable creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Don't run it elevated against a folder that other users can write to: a link or junction placed there can redirect the file. Characters such as [ and ] in Path are treated as wildcard characters; use LiteralPath to take them literally, or escape them with [WildcardPattern]::Escape. With Path, a folder whose unescaped name contains them, such as Lab [1], isn't found, so it isn't readable, although Writable can still return True because the temporary file's path is taken literally. Objects piped to the function bind to Path.
+        Testing a folder with Writable creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Don't run it elevated against a folder that other users can write to: a link or junction placed there can redirect the file. Characters such as [ and ] in Path are treated as wildcard characters; use LiteralPath to take them literally, or escape them with [WildcardPattern]::Escape. With Path, a folder whose unescaped name contains them, such as Lab [1], isn't found, so it isn't readable, although Writable can still return True because the temporary file's path is taken literally. Objects piped to the function bind to Path. Writable returns False, and creates nothing, for a path outside the file system, such as Variable:\X[1] or HKCU:\X[1]; before version 1.4.0, it could create its temporary file in the process's working directory.
     #>
 
     # Parameters
@@ -1733,8 +1733,16 @@ Function Test-OZOPath {
                         # Folder was found; use its full path
                         $probeFolder = $Item.FullName
                     } Else {
-                        # Folder was not found (Path has brackets, such as "Lab [1]"); resolve Path literally, as 1.1.0 did
-                        $probeFolder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+                        # Folder was not found (Path has brackets, such as "Lab [1]"); resolve Path literally, as 1.1.0 did, and get the provider it belongs to
+                        $probeProvider = $null
+                        $probeDrive    = $null
+                        $probeFolder   = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path,[ref]$probeProvider,[ref]$probeDrive)
+                        # Determine if the path isn't a rooted file-system path (such as Variable:\X[1] or HKCU:\X[1]), which .NET would read relative to the process's working directory
+                        If ($null -eq $probeProvider -or $probeProvider.Name -ne "FileSystem" -or [System.IO.Path]::IsPathRooted($probeFolder) -eq $false) {
+                            # Path isn't a file-system path; return False without creating a probe file
+                            Write-Verbose -Message ($Path + " isn't a file-system path.")
+                            return $false
+                        }
                     }
                     # Build a probe file path with a random name
                     [String] $TestPath = [System.IO.Path]::Combine($probeFolder,(New-Guid).Guid)
@@ -1786,7 +1794,7 @@ Function Test-OZOZoneIdentifier {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Test-OZOZoneIdentifier.md
         .NOTES
-        Unblock-File removes the mark. A file copied to a file system without alternate data streams, such as FAT32, loses it. The mark is a hint, not a security check: anyone who can change the file can remove it, so use the result for a warning, never to decide whether to trust a file.
+        Unblock-File removes the mark. A file copied to a file system without alternate data streams, such as FAT32, loses it. The mark is a hint, not a security check: anyone who can change the file can remove it, so use the result for a warning, never to decide whether to trust a file. Before version 1.4.0, in Windows PowerShell 5.1, a missing path containing [ or ], such as "missing [1].txt", returned True; it now returns False.
     #>
 
     # Parameters
@@ -1807,7 +1815,9 @@ Function Test-OZOZoneIdentifier {
     Process {
         # Try to get the Zone.Identifier stream
         Try {
-            $null = Get-Item -LiteralPath $LiteralPath -Stream "Zone.Identifier" -Force -ErrorAction Stop
+            $zoneStream = Get-Item -LiteralPath $LiteralPath -Stream "Zone.Identifier" -Force -ErrorAction Stop
+            # Determine if Get-Item found nothing; Windows PowerShell 5.1 returns nothing, with no error, for a missing literal path that has brackets
+            If ($null -eq $zoneStream) { throw ($LiteralPath + " does not exist.") }
             # Success; the file has the mark, so return True
             $true
         } Catch {

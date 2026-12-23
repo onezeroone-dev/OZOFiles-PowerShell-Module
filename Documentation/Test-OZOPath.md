@@ -269,6 +269,7 @@ This function returns True if the path is readable (or, with `Writable`, writabl
 - Don't run it in an elevated session against a folder that other users can write to: a link or junction that someone places there can redirect the write to another location.
 - Characters such as `[` and `]` in `Path` are wildcard characters. Use `LiteralPath` to take them literally, or escape them with `[WildcardPattern]::Escape`.
 - Version 1.4.0 changed three results: a file is now opened to test its real access (before, a read-only file read as writable and not readable, and other files as readable and not writable); an empty folder, or one that holds only hidden items, is now readable; and `WhatIf` no longer makes `Writable` return False. See the [change log](../CHANGELOG.md).
+- `Writable` returns False, and creates nothing, for a path outside the file system, such as `Variable:\X[1]` or `HKCU:\X[1]`. Before version 1.4.0, it could create its temporary file in the process's working directory.
 
 ### Known issues
 

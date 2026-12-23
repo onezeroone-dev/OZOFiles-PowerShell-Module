@@ -102,6 +102,7 @@ This function returns True if the file has a `Zone.Identifier` stream, and other
 
 - `Unblock-File` removes the mark. A file copied to a file system without alternate data streams, such as FAT32, loses it.
 - The function fails open: a file that can't be read returns False. Use it to add a warning, not as a security check: anyone who can change a file can remove its mark, so never base a decision to trust a file on it. With `-Verbose`, it writes the reason for each False.
+- Before version 1.4.0, in Windows PowerShell 5.1, a missing path containing `[` or `]`, such as `missing [1].txt`, returned True; it now returns False.
 
 ## Related Links
 

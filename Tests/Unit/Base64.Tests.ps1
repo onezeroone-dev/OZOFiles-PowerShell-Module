@@ -378,7 +378,19 @@ Describe "Set-OZOBase64ToFile path checks in isolation (Contesta N03, N04, N14)"
         Should -Invoke -ModuleName OZOFiles -CommandName Test-OZOPath -Times 0 -Exactly
         Should -Invoke -ModuleName OZOFiles -CommandName Write-OZOFilesByteArray -Times 0 -Exactly
     }
-    It "writes an ordinary path when the folder check passes (positive control for the two tests above)" {
+    It "returns False, and never writes, for a drive root ('<Form>'), which has no folder (Contesta 1.4.0)" -ForEach @(
+        @{ Form = "C:\"; Suffix = "\" }
+        @{ Form = "C:/"; Suffix = "/" }
+    ) {
+        # The TestDrive folder's own drive, so the root exists; the write guard refuses any write outside TestDrive, so even a broken check writes nothing
+        $Root = $script:Folder.FullName.Substring(0, 2) + $Suffix
+        $Result = Invoke-OZOOutsideTry -ScriptBlock { Param ($B, $P) Set-OZOBase64ToFile -Base64 $B -Path $P } -ArgumentList $script:Base64, $Root
+        @($Result.Output) | Should -Be @($false)
+        $Result.Errors.Count | Should -Be 0
+        Should -Invoke -ModuleName OZOFiles -CommandName Test-OZOPath -Times 0 -Exactly
+        Should -Invoke -ModuleName OZOFiles -CommandName Write-OZOFilesByteArray -Times 0 -Exactly
+    }
+    It "writes an ordinary path when the folder check passes (positive control for the tests above)" {
         $Target = Join-Path -Path $script:Folder.FullName -ChildPath "ordinary.bin"
         Set-OZOBase64ToFile -Base64 $script:Base64 -Path $Target | Should -BeTrue
         Should -Invoke -ModuleName OZOFiles -CommandName Test-OZOPath -Times 1 -Exactly
@@ -548,6 +560,8 @@ Describe "Set-OZOBase64ToFile on a path it can't resolve (PaulBlart 1.4.0 L2)" {
         # Find a drive letter with no drive, so the test doesn't depend on the machine
         $Used = @(Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Name.ToUpperInvariant() })
         $script:FreeLetter = @("X", "Q", "J", "W", "V", "U", "T", "S", "R", "P", "O", "N", "M", "L", "K") | Where-Object { $Used -notcontains $_ } | Select-Object -First 1
+        # Fail rather than pass through the stream refusal if every candidate letter has a drive
+        $script:FreeLetter | Should -Not -BeNullOrEmpty -Because "the tests need a drive letter with no drive"
     }
     It "returns False, with no error and nothing written, for '<Display>'" -ForEach @(
         @{ Display = "x:ads (a drive letter with no drive)"; Path = "FREE:ads" }

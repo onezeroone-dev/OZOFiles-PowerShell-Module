@@ -139,6 +139,21 @@ Describe "Test-OZOPath" {
                 $Stream.Dispose()
             }
         }
+        It "returns True, and True with -Writable, for a file another program holds open with read and write sharing, with -Path and -LiteralPath (Contesta 1.4.0, mutants A02 and A03)" {
+            $File = Join-Path -Path (New-OZOTestFolder).FullName -ChildPath "shared [1].txt"
+            Set-Content -LiteralPath $File -Value "x"
+            $Stream = [System.IO.File]::Open($File, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::ReadWrite)
+            Try {
+                # -Path reads the brackets as wildcards, so escape them; -LiteralPath takes the name as it is
+                $Escaped = [System.Management.Automation.WildcardPattern]::Escape($File)
+                Test-OZOPath -Path $Escaped | Should -BeTrue
+                Test-OZOPath -Path $Escaped -Writable | Should -BeTrue
+                Test-OZOPath -LiteralPath $File | Should -BeTrue
+                Test-OZOPath -LiteralPath $File -Writable | Should -BeTrue
+            } Finally {
+                $Stream.Dispose()
+            }
+        }
         It "doesn't change a file it tests, with or without -Writable, and creates nothing beside it" {
             $Folder = New-OZOTestFolder
             $File = Join-Path -Path $Folder.FullName -ChildPath "keep.bin"
@@ -243,6 +258,14 @@ Describe "Test-OZOPath writability probe (PaulBlart M1)" {
         Test-OZOPath -Path $Folder.FullName | Should -BeFalse
         Test-OZOPath -Path $Folder.FullName -Writable | Should -BeTrue
         @(Get-ChildItem -LiteralPath $Folder.FullName -Force).Count | Should -Be 1
+    }
+    It "returns False with -Writable, and never probes, for '<Display>', a path outside the file system that Get-Item doesn't match (Contesta 1.4.0; before, the probe went to a relative path in the process's working directory)" -ForEach @(
+        @{ Display = "Variable:\OZOTest[1]"; Path = "Variable:\OZOTest[1]" }
+        @{ Display = "HKCU:\Software\OZOTest[1]"; Path = "HKCU:\Software\OZOTest[1]" }
+    ) {
+        # The .NET guard refuses a relative probe path, so the old code also returned False here; the probe count is what tells the two apart
+        Test-OZOPath -Path $Path -Writable | Should -BeFalse
+        Should -Invoke -ModuleName OZOFiles -CommandName New-OZOFilesProbeFile -Times 0 -Exactly
     }
 }
 
