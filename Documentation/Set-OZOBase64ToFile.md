@@ -34,14 +34,14 @@ The `Set-OZOBase64ToFile` function decodes a Base64 string and writes the bytes 
 
 A relative path or a bare file name is resolved against the current PowerShell location (the one `Get-Location` shows), and PowerShell drive paths are accepted. The folder must already exist.
 
-The function writes only to ordinary file-system paths. It returns False and writes nothing for a path outside the file system (such as `HKCU:\` or `Variable:\`), a path that isn't rooted, a `\\?\` or `\\.\` device path (with either slash, so `//?/` and `//./` too), a path that names an alternate data stream (such as `file.txt:stream`: any colon other than the drive letter's), a path whose file name is a reserved device name (`CON`, `PRN`, `AUX`, `NUL`, `COM0` to `COM9`, `LPT0` to `LPT9`, or `COM` or `LPT` with a superscript 1, 2 or 3, in any case and with any extension, such as `nul.txt`), a path that can't be resolved (such as `x:ads` when there's no X: drive, or `\??\C:\a`), or a path with no folder.
+The function writes only to ordinary file-system paths. It returns False and writes nothing for a path outside the file system (such as `HKCU:\` or `Variable:\`), a path that isn't rooted, a `\\?\` or `\\.\` device path (with either slash, so `//?/` and `//./` too), a path that names an alternate data stream (such as `file.txt:stream`: any colon other than the drive letter's), a path whose file name is a reserved device name (`CON`, `PRN`, `AUX`, `NUL`, `COM0` to `COM9`, `LPT0` to `LPT9`, or `COM` or `LPT` followed by a superscript 1, 2 or 3, in upper or lower case and with or without an extension, such as `nul.txt` or `COM1 .log`), a path that can't be resolved (such as `x:ads` when there's no X: drive, or `\??\C:\a`), or a path with no folder.
 
 The function returns:
 
 | Result | When |
 |--------|------|
 | True | The file was written. |
-| False | The folder doesn't exist or isn't writable, or the write failed (for example, another process has the file locked, or `Path` names a folder). A failed write also writes an error. |
+| False | The function refuses the path (see above), the folder doesn't exist or isn't writable, or the write failed (for example, another process has the file locked, or `Path` names a folder). A failed write also writes an error. |
 | No output | You used `WhatIf`, or declined `Confirm`. Nothing is checked or written. |
 
 If `Base64` isn't a valid Base64 string, nothing is written and a `MethodInvocationException` error (wrapping a `FormatException`) is raised. Inside a `try` block, or with `-ErrorAction Stop`, the error stops the function and can be caught. Otherwise, the function writes the error and returns False. Any file already at `Path` is left unchanged.
@@ -261,15 +261,14 @@ You can pipe a Base64 string to this function.
 
 ### System.Boolean
 
-This function returns True if the file was written, and False if the folder doesn't exist or isn't writable, or if the write fails. It returns no output with `WhatIf`, or when you decline `Confirm`.
+This function returns True if the file was written, and False if it refuses the path (see [Description](#description)), the folder doesn't exist or isn't writable, or the write fails. It returns no output with `WhatIf`, or when you decline `Confirm`.
 
 ## Notes
 
 - To check that the folder is writable, the function creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time.
 - The file is replaced without a prompt, unless you use `Confirm`.
 - Don't run it in an elevated session against a folder that other users can write to: a link or junction that someone places there can redirect the write to another location.
-- Version 1.4.0 changed one result: a path that names an alternate data stream now returns False and writes nothing, in both PowerShell 7 and Windows PowerShell 5.1. Before, PowerShell 7 wrote the stream and returned True. See the [change log](../CHANGELOG.md).
-- Version 1.4.0 also returns False, writing nothing, for a reserved device name such as `NUL` or `COM1` (before, the bytes could go to the device) and for a path it can't resolve (before, it raised an error).
+- Version 1.4.0 changed three results, in both PowerShell 7 and Windows PowerShell 5.1. A path that names an alternate data stream now returns False and writes nothing; before, PowerShell 7 wrote the stream and returned True. A reserved device name such as `NUL` or `COM1` now returns False and writes nothing; before, the bytes could go to the device. A path that can't be resolved now returns False; before, the function raised an error. See the [change log](../CHANGELOG.md).
 
 ## Related Links
 

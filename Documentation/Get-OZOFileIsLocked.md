@@ -172,7 +172,8 @@ This function returns True for each file that can't be opened for writing, and o
 
 - Opening the file for writing doesn't change it or its write time.
 - The function can't tell why a file can't be opened. True means only that it couldn't be opened for writing at that moment. To tell a read-only file from one that another process holds, check the file's `IsReadOnly` property.
-- Characters such as `[` and `]` in `Path` are wildcard characters, so a file whose name contains them may not be found, and returns False. Use `LiteralPath` to take them literally. Objects piped to the function bind to `Path`, as in earlier versions.
+- Characters such as `[` and `]` in `Path` are wildcard characters, so a file whose name contains them may not be found, and returns False. Use `LiteralPath` to take them literally.
+- Objects piped to the function bind to `Path`, as in earlier versions, so their paths are read as wildcards too: a piped file whose name contains `[` or `]` may return False, or the result for a different file. For such names, pass the full names to `LiteralPath` instead, such as `Get-OZOFileIsLocked -LiteralPath (Get-ChildItem -Path $env:TEMP -File).FullName`.
 - `LiteralPath` has only the alias `LP`, because `PSPath` is already an alias of `Path`.
 
 ## Related Links

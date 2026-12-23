@@ -391,7 +391,7 @@ Function Test-OZOFilesReservedDeviceName {
         .SYNOPSIS
         Determines whether the last part of a path is a reserved Windows device name.
         .DESCRIPTION
-        The Test-OZOFilesReservedDeviceName function returns True if the last part of Path (after the last \ or /) is a name that Windows reserves for a device: CON, PRN, AUX, NUL, COM0 to COM9, LPT0 to LPT9, or COM or LPT followed by a superscript 1, 2 or 3. The test ignores case and any extension: it reads the name before the first dot, with trailing spaces removed, so nul.txt and "COM1 .log" are reserved, while CONSOLE.txt and COM10 aren't. Windows can send a write to such a path to the device instead of a file. Folder parts before the last one aren't tested. The function never raises an error. The function isn't exported.
+        The Test-OZOFilesReservedDeviceName function returns True if the last part of Path (after the last \ or /) is a name that Windows reserves for a device: CON, PRN, AUX, NUL, COM0 to COM9, LPT0 to LPT9, or COM or LPT followed by a superscript 1, 2 or 3. The test ignores case and any extension: it reads the name before the first dot, with trailing spaces removed, so nul.txt and "COM1 .log" are reserved, while CONSOLE.txt and COM10 aren't. Windows can send a write to such a path to the device instead of a file. Folder names earlier in the path aren't tested. It never raises an error. The function isn't exported.
         .PARAMETER Path
         Specifies the path to test. It doesn't have to exist.
         .INPUTS
@@ -1083,7 +1083,7 @@ Function Get-OZOFileIsLocked {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Get-OZOFileIsLocked.md
         .NOTES
-        Characters such as [ and ] in Path are treated as wildcard characters; use LiteralPath to take them literally. Objects piped to the function bind to Path, as in earlier versions.
+        Characters such as [ and ] in Path are treated as wildcard characters; use LiteralPath to take them literally. Objects piped to the function bind to Path, as in earlier versions, so their paths are read as wildcards too; for files whose names contain [ or ], pass the full names to LiteralPath instead, such as Get-OZOFileIsLocked -LiteralPath (Get-ChildItem -Path $env:TEMP -File).FullName.
     #>
 
     # Parameters
@@ -1477,7 +1477,7 @@ Function Set-OZOBase64ToFile {
         .SYNOPSIS
         Decodes a Base64 string and writes the bytes to a file.
         .DESCRIPTION
-        The Set-OZOBase64ToFile function decodes a Base64 string and writes the bytes to a file, replacing the file if it exists. A relative path or a bare file name is resolved against the current PowerShell location, and PowerShell drive paths are accepted. The folder must already exist. The function returns True if the file was written, and False if the folder doesn't exist or isn't writable, or if the write fails (for example, when another process has the file locked, or Path names a folder); a failed write also writes an error. With WhatIf, or when you decline Confirm, it neither checks the folder nor writes, and returns no output. If Base64 isn't a valid Base64 string, nothing is written and a MethodInvocationException error (wrapping a FormatException) is raised: inside a try block, or with -ErrorAction Stop, it stops the function and can be caught; otherwise, the function writes the error and returns False. Any file already at Path is left unchanged.
+        The Set-OZOBase64ToFile function decodes a Base64 string and writes the bytes to a file, replacing the file if it exists. A relative path or a bare file name is resolved against the current PowerShell location, and PowerShell drive paths are accepted. The folder must already exist. The function returns True if the file was written, and False if it refuses the path (see Notes), the folder doesn't exist or isn't writable, or the write fails (for example, when another process has the file locked, or Path names a folder); a failed write also writes an error. With WhatIf, or when you decline Confirm, it neither checks the folder nor writes, and returns no output. If Base64 isn't a valid Base64 string, nothing is written and a MethodInvocationException error (wrapping a FormatException) is raised: inside a try block, or with -ErrorAction Stop, it stops the function and can be caught; otherwise, the function writes the error and returns False. Any file already at Path is left unchanged.
         .PARAMETER Base64
         Specifies the Base64 string to decode. You can pipe a string to this parameter.
         .PARAMETER Path
@@ -1497,11 +1497,11 @@ Function Set-OZOBase64ToFile {
         .INPUTS
         System.String. You can pipe a Base64 string to this function.
         .OUTPUTS
-        System.Boolean. This function returns True if the file was written, and False if the folder doesn't exist or isn't writable, or if the write fails. It returns no output with WhatIf, or when you decline Confirm.
+        System.Boolean. This function returns True if the file was written, and False if it refuses the path (see Notes), the folder doesn't exist or isn't writable, or the write fails. It returns no output with WhatIf, or when you decline Confirm.
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Set-OZOBase64ToFile.md
         .NOTES
-        To check that the folder is writable, the function creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Paths outside the file system (such as HKCU:\ or Variable:\), paths that aren't rooted, \\?\ and \\.\ device paths (with either slash, so //?/ and //./ too), paths that name an alternate data stream (such as file.txt:stream: any colon other than the drive letter's), paths whose file name is a reserved device name (CON, PRN, AUX, NUL, COM0 to COM9, LPT0 to LPT9, or COM or LPT with a superscript 1, 2 or 3, in any case and with any extension, such as nul.txt), paths that can't be resolved (such as a drive that doesn't exist), and paths with no folder return False and write nothing. Don't run this function elevated against a folder that other users can write to: a link or junction placed there can redirect the write.
+        To check that the folder is writable, the function creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Paths outside the file system (such as HKCU:\ or Variable:\), paths that aren't rooted, \\?\ and \\.\ device paths (with either slash, so //?/ and //./ too), paths that name an alternate data stream (such as file.txt:stream: any colon other than the drive letter's), paths whose file name is a reserved device name (CON, PRN, AUX, NUL, COM0 to COM9, LPT0 to LPT9, or COM or LPT followed by a superscript 1, 2 or 3, in upper or lower case and with or without an extension, such as nul.txt or "COM1 .log"), paths that can't be resolved (such as x:ads when there's no X: drive, or \??\C:\a), and paths with no folder return False and write nothing. Don't run this function elevated against a folder that other users can write to: a link or junction placed there can redirect the write.
     #>
 
     # Parameters
