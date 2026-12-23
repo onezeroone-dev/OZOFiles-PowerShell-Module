@@ -196,3 +196,21 @@ wrong or surprising result that a working caller could plausibly rely on.
   `Test-OZOPath` on files or relies on empty folders reading unreadable
   (the three callers test folders, with `-WhatIf:$false`).
 - **Revisit if:** a caller reports relying on any of the old results.
+
+## D11: Review findings fixed in 1.4.0, not deferred (2026-12-22)
+
+- **Decision (the human, 2026-12-22, agreeing with the consultant):** fix
+  in 1.4.0 PaulBlart's two low findings in `Set-OZOBase64ToFile` (L1:
+  refuse reserved device names CON, PRN, AUX, NUL, COM0-9, LPT0-9 and the
+  superscript forms; L2: return False for a path that can't be resolved,
+  instead of throwing) and Contesta's two older bugs (Test-OZOZoneIdentifier
+  returning True on 5.1 for a missing bracketed path; Test-OZOPath
+  -Writable probing the process folder for a non-FileSystem path).
+- **Alternatives:** fix L1 only and document L2; defer all to 1.4.1.
+- **Why:** each is a wrong result contrary to the help (D2), small, and
+  testable; fixing before Contesta's final run cost one Pshelly job each.
+- **Detail (Pshelly):** both refusals sit inside the ShouldProcess branch
+  like the existing ones, so `-WhatIf` still returns nothing; L2's catch
+  falls through to the existing "not a file path" refusal. A reserved name
+  in an intermediate folder part isn't refused: no device route exists.
+- **Revisit if:** a caller relied on the old throw (none known).

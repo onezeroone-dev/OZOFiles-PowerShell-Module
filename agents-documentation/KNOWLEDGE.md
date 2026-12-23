@@ -229,3 +229,18 @@ rooted). **Survived, open:** none.
 - **Inferred (Pshelly, not run):** a script module doesn't see a caller's
   local `$WhatIfPreference`, so a test setting it locally can't exercise
   `-WhatIf`; pass `-WhatIf` explicitly.
+
+## Contesta's mutants, 1.4.0 (2026-12-22; harness in the scratchpad, not kept)
+
+Each on a plain copy, fresh pwsh 7 child per mutant; control T00 passed
+464 in 7 and 5.1. **Killed:** A01 probe without `-WhatIf:$false`; A04
+`-Writable` on a file opens for Read; A05 5.1 null-item throw removed
+(5.1 only); A06-A09, A20-A22, A27 `-LiteralPath` routed through `-Path`
+or Test-Path `-Path`; A07, A08, A10-A13, A25, A26 `-Force` dropped,
+ignored or defaulted on; A14-A16, A28, A29 reserved-name check weakened
+or removed; A17 L2 catch narrowed; A18 stream refusal removed; A19 drive
+root via GetPathRoot (killed only by Contesta's drive-root test); A23,
+A24 Q2 regressions. **Survived, then killed:** A02/A03 (Test-OZOPath
+opens a file for Read/Write with `-Share None`), killed in 7 and 5.1 by
+Pshelly's sharing test (`Tests/Unit/Test-OZOPath.Tests.ps1:142`).
+Pshelly's L1 mutant (trim and superscripts removed): 4 tests failed.

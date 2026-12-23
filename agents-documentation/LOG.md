@@ -2,6 +2,15 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-22 (1.4.0 steps 3-7, release v1.4.0)
+
+Agents: the consultant, Commela (three wording jobs), Lawra, PaulBlart, Pshelly (two jobs), Contesta (two jobs).
+- Step 3: Commela's docs and GPL-3.0-only switch (www.gnu.org unreachable; text from GNU's ftp tarball, sha256 3972dc97...986 when LF); Lawra: all OK, history-variant credit right. Licence tests updated by the consultant.
+- Step 4: PaulBlart clean on all five points; L1 (device names) and L2 (unresolvable path throws) low, pre-1.3.0; the human chose to fix both (D11); Pshelly did, 28 tests, 18 red on old code.
+- Step 5: Contesta 464 green, 27/29 mutants killed; found two older bugs (5.1 Test-OZOZoneIdentifier, Test-OZOPath provider probe); the human chose to fix both (D11); Pshelly did, plus the A02/A03 sharing test. Final run 469 in both editions. Unfinished idea: extend `Get-OZOTestBypassConstruct` (Module.Tests.ps1:22-68) to flag assignments to `Attributes|LastWriteTime*|CreationTime*|LastAccessTime*|IsReadOnly` members.
+- Step 6: callers unbroken by 1.4.0; 28 version-pinned assertions fail in five callers (STATUS step 2).
+- Step 7: PR #5 squash-merged (7bc74e6); release https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/releases/tag/v1.4.0; development rebuilt. Gallery publish pending.
+
 ## 2026-12-22 (1.4.0 steps 1 and 2)
 
 Agents: the consultant, Pshelly (three jobs).
