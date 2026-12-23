@@ -2,6 +2,13 @@
 
 Newest first. Use 3–6 lines per session.
 
+## 2026-12-23 (Gallery verified; callers' tests fixed)
+
+Agents: the consultant, Pshelly (callers' tests), Contesta (audit and official run of the callers' suites).
+- The human published 1.4.0 to the Gallery; the consultant verified it (STATUS: Find-Module, scratch Save-Module, both files Valid and timestamped by CN=Lievertz Andrew Hubert, RequiredModules OZOLogger 1.1.0 only, clean import, 12 commands).
+- Pshelly replaced the 28 exact pins (`OZO 1\.10\.0`, `OZOFiles 1\.3\.0`) in the five callers' `#Requires` tests: version read from the dev manifests, minimum from the script's `#Requires`, path check kept. Each repo's LOG has the detail. Contesta: green and sound, 9 runs exit 0.
+- New general rule 4 in Orchestrator `claude/knowledge/automated-testing.md` (the human approved): no exact dependency version pins in caller tests.
+
 ## 2026-12-22 (1.4.0 steps 3-7, release v1.4.0)
 
 Agents: the consultant, Commela (three wording jobs), Lawra, PaulBlart, Pshelly (two jobs), Contesta (two jobs).

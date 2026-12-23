@@ -46,6 +46,7 @@ list, so keep it accurate and don't remove past contributors.
 - 2026-12-22 (1.4.0): Pshelly wrote the fixes, opt-in parameters and tests; Commela the docs and GPL-3.0-only switch; Lawra checked licence and credits; PaulBlart reviewed path handling; Contesta audited and ran the callers' suites
 - 2026-12-17 (1.3.0): Pshelly added the parent-owner warning (D9); PaulBlart reviewed it; Commela reviewed its help, page and CHANGELOG row, and updated the README credits
 - 2026-12-22 (1.4.0): Pshelly made the D10 fixes, `-LiteralPath`, `-Force` and Contesta's test follow-ups
+- 2026-12-23: Pshelly fixed the five callers' version-pinned tests; Contesta audited them
 
 ## Project handoff rules
 
