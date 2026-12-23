@@ -32,15 +32,15 @@ None. 1.4.0 is finished; the steps below are follow-ups.
 
 ## Next steps
 
-1. **Callers' Gallery pins (ask the human):** OZO-Lab's
-   `Builds/Windows Server/OZO AD Lab/oobesystem-synchronous.ps1:30` installs
-   OZOFiles 1.3.0 pinned. Ask whether to move it to 1.4.0; if yes, that is
-   OZO-Lab work under its own rules (its STATUS). The callers' `#Requires`
+1. **Callers' Gallery pins:** the human chose (2026-12-23) to move OZO-Lab's
+   AD lab pin to 1.4.0; done on OZO-Lab `development`, static tests green;
+   the build test and release are tracked in OZO-Lab's STATUS, step 0. The callers' `#Requires`
    minimums (OZOFiles 1.3.0) stay valid and need no change.
 2. **OZO Lab VMs:** check L1's premise on Windows 10 and Server, that
    `C:\dir\COM1`/`LPT1` map to devices in pwsh 7 there (only NUL does on
    Windows 11 build 26300). The refusal is in place either way.
-3. **Optional, the human decides (Contesta, 2026-12-23):** the five callers
+3. **To-do, not now (the human, 2026-12-23; do it the next time a caller
+   is touched; idea from Contesta, 2026-12-23):** the five callers
    still hard-code their `#Requires` minimums (OZO 1.10.0, OZOFiles 1.3.0)
    in about 4-5 tests each (RQ3/RQ4 data, support-file guards, Script/File
    tests), by design. A fresh Pshelly could derive them from the script's
