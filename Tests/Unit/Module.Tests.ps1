@@ -99,11 +99,11 @@ Describe "Module files" {
     It "sets strict mode in the .psm1" {
         (Get-Content -LiteralPath $OZOTestPsm1Path -Raw) | Should -Match '(?m)^Set-StrictMode -Version Latest\r?$'
     }
-    It "carries the GPL-2.0-only notice and SPDX identifier at the top of the .psm1" {
+    It "carries the GPL-3.0-only notice and SPDX identifier at the top of the .psm1" {
         $Head = @(Get-Content -LiteralPath $OZOTestPsm1Path -TotalCount 6)
         $Head[0] | Should -Match '^# Copyright \(C\) 2025-\d{4} Andy Lievertz$'
-        ($Head -join "`n") | Should -Match 'version 2 only \(GPL-2\.0-only\)'
-        $Head[5] | Should -BeExactly '# SPDX-License-Identifier: GPL-2.0-only'
+        ($Head -join "`n") | Should -Match 'version 3 only \(GPL-3\.0-only\)'
+        $Head[5] | Should -BeExactly '# SPDX-License-Identifier: GPL-3.0-only'
     }
     It "ships a copy of the repository LICENSE in the module folder" {
         $ModuleLicense = Join-Path -Path (Split-Path -Path $OZOTestPsd1Path -Parent) -ChildPath "LICENSE"
@@ -127,9 +127,9 @@ Describe "Module manifest" {
         $script:Manifest.CompatiblePSEditions | Should -Contain "Desktop"
         $script:Manifest.CompatiblePSEditions | Should -Contain "Core"
     }
-    It "states the copyright holder and GPL-2.0-only" {
+    It "states the copyright holder and GPL-3.0-only" {
         $script:Manifest.Copyright | Should -Match '^Copyright \(C\) 2025-\d{4} Andy Lievertz\.'
-        $script:Manifest.Copyright | Should -Match 'GPL-2\.0-only'
+        $script:Manifest.Copyright | Should -Match 'GPL-3\.0-only'
     }
     It "doesn't require OZO, whose commands the module doesn't call (Q8, dropped in 1.4.0)" {
         @($script:Manifest.RequiredModules | Where-Object { $_.ModuleName -eq "OZO" }).Count | Should -Be 0

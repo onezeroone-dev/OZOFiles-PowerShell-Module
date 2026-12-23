@@ -17,7 +17,7 @@
     # Company or vendor of this module
     CompanyName = 'One Zero One'
     # Copyright statement for this module
-    Copyright = 'Copyright (C) 2025-2026 Andy Lievertz. Licensed under the GNU General Public License, version 2 only (GPL-2.0-only).'
+    Copyright = 'Copyright (C) 2025-2026 Andy Lievertz. Licensed under the GNU General Public License, version 3 only (GPL-3.0-only).'
     # Description of the functionality provided by this module
     Description = 'One Zero One file management functions.'
     # Minimum version of the Windows PowerShell engine required by this module

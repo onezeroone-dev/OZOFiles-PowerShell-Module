@@ -6,7 +6,7 @@ Determines whether a path exists and is readable, or is writable.
 
 ## Syntax
 
-### Default (Default)
+### Path (Default)
 
 ```Syntax
 Test-OZOPath
@@ -17,16 +17,31 @@ Test-OZOPath
     [<CommonParameters>]
 ```
 
+### LiteralPath
+
+```Syntax
+Test-OZOPath
+    -LiteralPath <String>
+    [-Writable]
+    [-WhatIf]
+    [-Confirm]
+    [<CommonParameters>]
+```
+
 ## Description
 
 The `Test-OZOPath` function returns True if a path exists and is readable, and otherwise False. With the `Writable` parameter, it returns True if the path is writable instead.
 
-The function is meant for folders:
+For a folder:
 
-- **Readable** means that the folder holds at least one item that isn't hidden. An empty folder returns False.
-- **Writable** means that a temporary file with a random name could be created in the folder. The system deletes the file as soon as it is closed, so nothing is left behind, even in a folder where files can be created but not deleted.
+- **Readable** means that the folder's contents can be listed, even if it's empty or holds only hidden items.
+- **Writable** means that a temporary file with a random name could be created in the folder. The system deletes the file as soon as it is closed, so nothing is left behind, even in a folder where files can be created but not deleted. The file never replaces an existing one.
 
-For a file, the results don't match the file's real access; see [Known issues](#known-issues).
+For a file:
+
+- **Readable** means that the file can be opened for reading, and **writable** that it can be opened for writing. A read-only file is readable but not writable.
+- The function opens the file and closes it at once, without reading or writing anything, and creates nothing beside it.
+- A file that another program holds open without sharing is neither readable nor writable.
 
 The function returns one Boolean for each path piped to it.
 
@@ -49,7 +64,6 @@ These commands create a folder in the temporary folder, and then check that a fi
 
 ```powershell
 $Folder = New-Item -ItemType Directory -Path (Join-Path -Path $env:TEMP -ChildPath "OZOFiles-Docs-Example") -Force
-Set-Content -Path (Join-Path -Path $Folder.FullName -ChildPath "example.txt") -Value "OZO"
 Test-OZOPath -Path $Folder.FullName
 ```
 
@@ -57,9 +71,40 @@ Test-OZOPath -Path $Folder.FullName
 True
 ```
 
-These commands put a file in the example folder, and then check that the folder is readable. Without the file, the result would be False; see [Known issues](#known-issues). To remove the example folder afterwards, run `Remove-Item -LiteralPath (Join-Path -Path $env:TEMP -ChildPath "OZOFiles-Docs-Example") -Recurse`.
+These commands check that the example folder is readable. An empty folder is readable. To remove the example folder afterwards, run `Remove-Item -LiteralPath (Join-Path -Path $env:TEMP -ChildPath "OZOFiles-Docs-Example") -Recurse`.
 
-### Example 3: Check several paths from the pipeline
+### Example 3: Check a read-only file
+
+```powershell
+$Folder = New-Item -ItemType Directory -Path (Join-Path -Path $env:TEMP -ChildPath "OZOFiles-Docs-Example") -Force
+Set-Content -Path (Join-Path -Path $Folder.FullName -ChildPath "example.txt") -Value "OZO"
+$File = Get-Item -LiteralPath (Join-Path -Path $Folder.FullName -ChildPath "example.txt")
+$File.IsReadOnly = $true
+Test-OZOPath -Path $File.FullName
+Test-OZOPath -Path $File.FullName -Writable
+```
+
+```Output
+True
+False
+```
+
+These commands create a file, make it read-only, and then check it: it can be read, but not written. To remove the example folder afterwards, run `Remove-Item -LiteralPath (Join-Path -Path $env:TEMP -ChildPath "OZOFiles-Docs-Example") -Recurse -Force`; `-Force` is needed for the read-only file.
+
+### Example 4: Check a folder whose name contains brackets
+
+```powershell
+$Folder = New-Item -ItemType Directory -Path (Join-Path -Path $env:TEMP -ChildPath "Lab [1]") -Force
+Test-OZOPath -LiteralPath $Folder.FullName -Writable
+```
+
+```Output
+True
+```
+
+These commands create a folder named `Lab [1]` in the temporary folder, and then check that a file can be created in it. `LiteralPath` takes `[` and `]` literally; `Path` would read them as wildcard characters. To remove the folder afterwards, run `Remove-Item -LiteralPath (Join-Path -Path $env:TEMP -ChildPath "Lab [1]") -Recurse`.
+
+### Example 5: Check several paths from the pipeline
 
 ```powershell
 $env:TEMP, "C:\NoSuchFolder" | Test-OZOPath -Writable
@@ -100,9 +145,9 @@ Prompts you for confirmation before running the function. With `Writable`, it as
 | Value from pipeline by property name: | False |
 | Value from remaining arguments: | False |
 
-### -Path
+### -LiteralPath
 
-Specifies the path to test. You can pipe a path to this parameter.
+Specifies the path to test. Characters such as `[` and `]` are taken literally. You can't pipe objects to this parameter.
 
 #### Parameter properties
 
@@ -112,10 +157,36 @@ Specifies the path to test. You can pipe a path to this parameter.
 | Default value: | None |
 | Supports wildcards: | False |
 | DontShow: | False |
+| Aliases: | PSPath, LP |
 
 #### Parameter sets
 
-(All)
+LiteralPath
+
+| | |
+|---|---|
+| Position: | Named |
+| Mandatory: | True |
+| Value from pipeline: | False |
+| Value from pipeline by property name: | False |
+| Value from remaining arguments: | False |
+
+### -Path
+
+Specifies the path to test. Characters such as `[` and `]` are wildcard characters. You can pipe a path to this parameter.
+
+#### Parameter properties
+
+| | |
+|---|---|
+| Type: | String |
+| Default value: | None |
+| Supports wildcards: | True |
+| DontShow: | False |
+
+#### Parameter sets
+
+Path
 
 | | |
 |---|---|
@@ -127,7 +198,7 @@ Specifies the path to test. You can pipe a path to this parameter.
 
 ### -WhatIf
 
-Shows what would happen if the function runs. With `Writable`, the function creates no temporary file and returns False.
+Has no effect on the result; it's kept so that scripts written for earlier versions keep working. With `Writable`, the function still creates its temporary file in a folder, because the file never replaces an existing one and the system deletes it as soon as it is closed.
 
 #### Parameter properties
 
@@ -184,7 +255,7 @@ This function supports the common parameters: -Debug, -ErrorAction, -ErrorVariab
 
 ### System.String
 
-You can pipe a path to this function.
+You can pipe a path to this function. Piped objects bind to `Path`.
 
 ## Outputs
 
@@ -194,22 +265,14 @@ This function returns True if the path is readable (or, with `Writable`, writabl
 
 ## Notes
 
-- Testing a folder with `Writable` creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Without `Writable`, the function writes nothing.
+- Testing a folder with `Writable` creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Without `Writable`, and for a file, the function writes nothing.
 - Don't run it in an elevated session against a folder that other users can write to: a link or junction that someone places there can redirect the write to another location.
-- A script that runs with `-WhatIf` and needs a real answer can pass `-WhatIf:$false` to this function, as in `Test-OZOPath -Path $Folder -Writable -WhatIf:$false`.
+- Characters such as `[` and `]` in `Path` are wildcard characters. Use `LiteralPath` to take them literally, or escape them with `[WildcardPattern]::Escape`.
+- Version 1.4.0 changed three results: a file is now opened to test its real access (before, a read-only file read as writable and not readable, and other files as readable and not writable); an empty folder, or one that holds only hidden items, is now readable; and `WhatIf` no longer makes `Writable` return False. See the [change log](../CHANGELOG.md).
 
 ### Known issues
 
-These results are wrong or surprising, but are kept unchanged for now, because existing scripts may rely on them. Use the function on folders, and use other checks for files.
-
-| Path | Without `Writable` | With `Writable` |
-|------|--------------------|-----------------|
-| A file that isn't read-only | True | False, although the file can be written |
-| A read-only file | False, although the file can be read | True, although the file can't be written |
-| An empty folder, or one that holds only hidden items | False, although the folder can be read | Correct |
-
-- With `WhatIf`, `Writable` returns False, because the temporary file isn't created.
-- Characters such as `[` and `]` in `Path` are treated as wildcard characters, so a path whose name contains them may not be found, and returns False.
+- With `Path`, a folder whose name contains `[` and `]` and isn't escaped, such as `Lab [1]`, isn't found, so it isn't readable; but `Writable` can still return True, because the temporary file's path is taken literally. Objects piped from `Get-ChildItem` bind to `Path`, so the same applies to them. This is kept unchanged so that existing scripts keep working; use `LiteralPath` for such names.
 
 ## Related Links
 

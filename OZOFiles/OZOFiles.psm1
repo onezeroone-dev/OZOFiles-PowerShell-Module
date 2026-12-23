@@ -1,9 +1,9 @@
 # Copyright (C) 2025-2026 Andy Lievertz
 # This module is free software, released under the GNU General Public License,
-# version 2 only (GPL-2.0-only). It comes with no warranty, to the extent permitted
-# by law; see sections 11 and 12 of the licence:
-# https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# SPDX-License-Identifier: GPL-2.0-only
+# version 3 only (GPL-3.0-only). It comes with no warranty, to the extent permitted
+# by law; see sections 15 and 16 of the licence:
+# https://www.gnu.org/licenses/gpl-3.0.html
+# SPDX-License-Identifier: GPL-3.0-only
 
 # Use strict mode for the whole module
 Set-StrictMode -Version Latest
@@ -885,15 +885,15 @@ Function Get-OZOChildWriteTime {
         .SYNOPSIS
         Gets the newest or oldest write time of the items in a folder.
         .DESCRIPTION
-        The Get-OZOChildWriteTime function returns the newest last write time of the files and subfolders in a folder, searching all its subfolders, or the oldest when you use the Oldest parameter. The folder's own write time isn't included, and hidden items are skipped unless you use the Force parameter; with Force, the folder may itself be hidden. If the path doesn't exist, can't be read, or has no items that aren't hidden, the function returns 1970-01-01 00:00:00, with or without Oldest.
+        The Get-OZOChildWriteTime function returns the newest last write time of the files and subfolders in a folder, searching all its subfolders, or the oldest when you use the Oldest parameter. The folder's own write time isn't included. Hidden items are skipped unless you use the Force parameter, which also accepts a hidden path; system items that aren't hidden are always included. If the path is a file, the function returns the file's own write time. If the path doesn't exist or can't be read, or the folder has no items (or, without Force, only hidden items), the function returns 1970-01-01 00:00:00, with or without Oldest.
         .PARAMETER Oldest
         Returns the oldest write time instead of the newest.
         .PARAMETER Path
         Specifies the folder to inspect. The default is the current location. Characters such as [ and ] are wildcard characters.
         .PARAMETER LiteralPath
-        Specifies the folder to inspect. Characters such as [ and ] are taken literally. The alias is PSPath.
+        Specifies the folder to inspect. Characters such as [ and ] are taken literally. The aliases are PSPath and LP. You can't pipe objects to this parameter.
         .PARAMETER Force
-        Includes hidden and system items under the folder, and accepts a hidden folder as the path, as Get-Item -Force does. Without it, hidden items are skipped, and a hidden folder given as the path is treated as one that doesn't exist.
+        Includes hidden items under the folder, and accepts a hidden folder or file as the path, as Get-Item -Force does. Without it, hidden items are skipped, and a hidden path is treated as one that doesn't exist.
         .PARAMETER WhatIf
         Shows what would happen if the function runs. The function changes nothing, so this parameter has no effect; it's kept so that scripts written for earlier versions keep working.
         .PARAMETER Confirm
@@ -906,7 +906,7 @@ Function Get-OZOChildWriteTime {
         This command gets the oldest write time of the files and folders in the PowerShell installation folder.
         .EXAMPLE
         Get-OZOChildWriteTime -LiteralPath (Join-Path -Path $env:TEMP -ChildPath "Lab [1]") -Force
-        This command gets the newest write time of the items in the folder named Lab [1], including hidden and system items.
+        This command gets the newest write time of the items in the folder named Lab [1] in the temporary folder, including hidden items.
         .INPUTS
         None. You can't pipe objects to this function.
         .OUTPUTS
@@ -976,15 +976,15 @@ Function Get-OZODirectorySummary {
         .SYNOPSIS
         Gets a summary of a folder and everything under it.
         .DESCRIPTION
-        The Get-OZODirectorySummary function returns an OZODirectorySummary object that summarises a folder and everything under it: the total size of its files in bytes, the newest last write time, the items whose full path has at least LongLength characters, the items that couldn't be read, and the security identifiers (SIDs) in the access rules of the folder and in the explicit (not inherited) access rules of the items under it. Hidden items are skipped unless you use the Force parameter; with Force, the folder may itself be hidden. Check the object's Validates property first: if it is False, the path doesn't exist or can't be read, an Error event naming the path was written to the event log, and the other properties keep their default values.
+        The Get-OZODirectorySummary function returns an OZODirectorySummary object that summarises a folder and everything under it: the total size of its files in bytes, the newest last write time, the items whose full path has at least LongLength characters, the items that couldn't be read, and the security identifiers (SIDs) in the access rules of the folder and in the explicit (not inherited) access rules of the items under it. Hidden items are skipped unless you use the Force parameter, which also accepts a hidden folder as the path; system items that aren't hidden are always included. Check the object's Validates property first: if it is False, the path doesn't exist or can't be read, an Error event naming the path was written to the event log, and the other properties keep their default values.
         .PARAMETER LongLength
         Specifies the number of characters from which a full path counts as long. The default is 256.
         .PARAMETER Path
         Specifies the folder to summarise. Characters such as [ and ] are wildcard characters.
         .PARAMETER LiteralPath
-        Specifies the folder to summarise. Characters such as [ and ] are taken literally. The alias is PSPath.
+        Specifies the folder to summarise. Characters such as [ and ] are taken literally. The aliases are PSPath and LP. You can't pipe objects to this parameter.
         .PARAMETER Force
-        Includes hidden and system items under the folder, and accepts a hidden folder as the path, as Get-Item -Force does. Without it, hidden items are skipped, and a hidden folder given as the path is treated as one that doesn't exist.
+        Includes hidden items under the folder, and accepts a hidden folder as the path, as Get-Item -Force does. Without it, hidden items are skipped, and a hidden folder given as the path is treated as one that doesn't exist.
         .EXAMPLE
         Get-OZODirectorySummary -Path (Join-Path -Path $env:TEMP -ChildPath "OZOFiles-Docs-Example")
         This command summarises the OZOFiles-Docs-Example folder in the temporary folder, and everything under it.
@@ -993,7 +993,7 @@ Function Get-OZODirectorySummary {
         This command lists the items under the OZOFiles-Docs-Example folder whose full path has 80 characters or more.
         .EXAMPLE
         Get-OZODirectorySummary -LiteralPath (Join-Path -Path $env:TEMP -ChildPath "Lab [1]") -Force
-        This command summarises the folder named Lab [1] in the temporary folder, including hidden and system items.
+        This command summarises the folder named Lab [1] in the temporary folder, including hidden items.
         .INPUTS
         None. You can't pipe objects to this function.
         .OUTPUTS
@@ -1111,7 +1111,7 @@ Function Get-OZOFileToBase64 {
         .PARAMETER Path
         Specifies the path of the file to convert. Characters such as [ and ] are wildcard characters. You can pipe a path to this parameter.
         .PARAMETER LiteralPath
-        Specifies the path of the file to convert. Characters such as [ and ] are taken literally. The alias is PSPath. You can't pipe objects to this parameter.
+        Specifies the path of the file to convert. Characters such as [ and ] are taken literally. The aliases are PSPath and LP. You can't pipe objects to this parameter.
         .PARAMETER WhatIf
         Shows what would happen if the function runs. The function changes nothing, so this parameter has no effect; it's kept so that scripts written for earlier versions keep working.
         .PARAMETER Confirm
@@ -1450,7 +1450,7 @@ Function Set-OZOBase64ToFile {
         .PARAMETER Path
         Specifies the path of the file to write. An existing file is replaced. Characters such as [ and ] are taken literally (this parameter has never read wildcard characters).
         .PARAMETER LiteralPath
-        Specifies the path of the file to write, exactly as Path does. It's provided so that you can use LiteralPath with every OZOFiles function. The alias is PSPath.
+        Specifies the path of the file to write, exactly as Path does. It's provided so that every OZOFiles function that takes a path accepts LiteralPath. The aliases are PSPath and LP.
         .PARAMETER WhatIf
         Shows what would happen if the function runs. The function doesn't check the folder or write the file, and returns no output.
         .PARAMETER Confirm
@@ -1468,7 +1468,7 @@ Function Set-OZOBase64ToFile {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Set-OZOBase64ToFile.md
         .NOTES
-        To check that the folder is writable, the function creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Paths outside the file system (such as HKCU:\ or Variable:\), paths that aren't rooted, \\?\ and \\.\ device paths (with either slash, so //?/ and //./ too), paths that name an alternate data stream (file.txt:stream, any colon after the drive letter's), and paths with no folder return False and write nothing. Don't run this function elevated against a folder that other users can write to: a link or junction placed there can redirect the write.
+        To check that the folder is writable, the function creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Paths outside the file system (such as HKCU:\ or Variable:\), paths that aren't rooted, \\?\ and \\.\ device paths (with either slash, so //?/ and //./ too), paths that name an alternate data stream (such as file.txt:stream: any colon other than the drive letter's), and paths with no folder return False and write nothing. Don't run this function elevated against a folder that other users can write to: a link or junction placed there can redirect the write.
     #>
 
     # Parameters
@@ -1598,15 +1598,15 @@ Function Test-OZOPath {
         .SYNOPSIS
         Determines whether a path exists and is readable, or is writable.
         .DESCRIPTION
-        The Test-OZOPath function returns True if a path exists and is readable, and otherwise False. With the Writable parameter, it returns True if the path is writable instead. For a folder, readable means that its contents can be listed, even if it's empty; writable means that a temporary file could be created in it, which the system deletes as soon as it is closed. For a file, readable means that it can be opened for reading, and writable that it can be opened for writing (so a read-only file is readable but not writable); the function opens the file and closes it at once, without reading or writing anything. The function returns one Boolean for each path piped to it.
+        The Test-OZOPath function returns True if a path exists and is readable, and otherwise False. With the Writable parameter, it returns True if the path is writable instead. For a folder, readable means that its contents can be listed, even if it's empty or holds only hidden items; writable means that a temporary file could be created in it, which the system deletes as soon as it is closed. For a file, readable means that it can be opened for reading, and writable that it can be opened for writing (so a read-only file is readable but not writable); the function opens the file and closes it at once, without reading or writing anything. A file that another program holds open without sharing is neither readable nor writable. The function returns one Boolean for each path piped to it.
         .PARAMETER Path
         Specifies the path to test. Characters such as [ and ] are wildcard characters. You can pipe a path to this parameter.
         .PARAMETER LiteralPath
-        Specifies the path to test. Characters such as [ and ] are taken literally. The alias is PSPath. You can't pipe objects to this parameter.
+        Specifies the path to test. Characters such as [ and ] are taken literally. The aliases are PSPath and LP. You can't pipe objects to this parameter.
         .PARAMETER Writable
         Tests whether the path is writable, instead of whether it is readable.
         .PARAMETER WhatIf
-        Accepted so that existing scripts keep working, but it doesn't change the result: with Writable, the function still creates its temporary file in a folder, because the file never replaces an existing one and the system deletes it as soon as it is closed.
+        Has no effect on the result; it's kept so that scripts written for earlier versions keep working. With Writable, the function still creates its temporary file in a folder, because the file never replaces an existing one and the system deletes it as soon as it is closed.
         .PARAMETER Confirm
         Prompts you for confirmation before running the function. With Writable, it asks once before creating its temporary file, which the system deletes as soon as it is closed.
         .EXAMPLE
@@ -1625,7 +1625,7 @@ Function Test-OZOPath {
         .LINK
         https://github.com/onezeroone-dev/OZOFiles-PowerShell-Module/blob/main/Documentation/Test-OZOPath.md
         .NOTES
-        Testing a folder with Writable creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Don't run it elevated against a folder that other users can write to: a link or junction placed there can redirect the file. Characters such as [ and ] in Path are treated as wildcard characters; use LiteralPath to take them literally, or escape them with [WildcardPattern]::Escape.
+        Testing a folder with Writable creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time. Don't run it elevated against a folder that other users can write to: a link or junction placed there can redirect the file. Characters such as [ and ] in Path are treated as wildcard characters; use LiteralPath to take them literally, or escape them with [WildcardPattern]::Escape. With Path, a folder whose unescaped name contains them, such as Lab [1], isn't found, so it isn't readable, although Writable can still return True because the temporary file's path is taken literally. Objects piped to the function bind to Path.
     #>
 
     # Parameters

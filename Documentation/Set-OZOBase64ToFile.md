@@ -6,12 +6,23 @@ Decodes a Base64 string and writes the bytes to a file.
 
 ## Syntax
 
-### Default (Default)
+### Path (Default)
 
 ```Syntax
 Set-OZOBase64ToFile
     [-Base64] <String>
     [-Path] <String>
+    [-WhatIf]
+    [-Confirm]
+    [<CommonParameters>]
+```
+
+### LiteralPath
+
+```Syntax
+Set-OZOBase64ToFile
+    [-Base64] <String>
+    -LiteralPath <String>
     [-WhatIf]
     [-Confirm]
     [<CommonParameters>]
@@ -23,7 +34,7 @@ The `Set-OZOBase64ToFile` function decodes a Base64 string and writes the bytes 
 
 A relative path or a bare file name is resolved against the current PowerShell location (the one `Get-Location` shows), and PowerShell drive paths are accepted. The folder must already exist.
 
-The function writes only to ordinary file-system paths. It returns False and writes nothing for a path outside the file system (such as `HKCU:\` or `Variable:\`), a path that isn't rooted, a `\\?\` or `\\.\` device path (with either slash, so `//?/` and `//./` too), or a path with no folder.
+The function writes only to ordinary file-system paths. It returns False and writes nothing for a path outside the file system (such as `HKCU:\` or `Variable:\`), a path that isn't rooted, a `\\?\` or `\\.\` device path (with either slash, so `//?/` and `//./` too), a path that names an alternate data stream (such as `file.txt:stream`: any colon other than the drive letter's), or a path with no folder.
 
 The function returns:
 
@@ -159,9 +170,35 @@ Prompts you for confirmation before writing the file.
 | Value from pipeline by property name: | False |
 | Value from remaining arguments: | False |
 
+### -LiteralPath
+
+Specifies the path of the file to write, exactly as `Path` does. It's provided so that every OZOFiles function that takes a path accepts `LiteralPath`.
+
+#### Parameter properties
+
+| | |
+|---|---|
+| Type: | String |
+| Default value: | None |
+| Supports wildcards: | False |
+| DontShow: | False |
+| Aliases: | PSPath, LP |
+
+#### Parameter sets
+
+LiteralPath
+
+| | |
+|---|---|
+| Position: | Named |
+| Mandatory: | True |
+| Value from pipeline: | False |
+| Value from pipeline by property name: | False |
+| Value from remaining arguments: | False |
+
 ### -Path
 
-Specifies the path of the file to write. An existing file is replaced.
+Specifies the path of the file to write. An existing file is replaced. Characters such as `[` and `]` are taken literally; this parameter has never read wildcard characters.
 
 #### Parameter properties
 
@@ -174,7 +211,7 @@ Specifies the path of the file to write. An existing file is replaced.
 
 #### Parameter sets
 
-(All)
+Path
 
 | | |
 |---|---|
@@ -231,10 +268,7 @@ This function returns True if the file was written, and False if the folder does
 - To check that the folder is writable, the function creates a temporary file in it, which the system deletes as soon as it is closed; this updates the folder's last write time.
 - The file is replaced without a prompt, unless you use `Confirm`.
 - Don't run it in an elevated session against a folder that other users can write to: a link or junction that someone places there can redirect the write to another location.
-
-### Known issues
-
-- For an alternate data stream (`file.txt:stream`), PowerShell 7 writes the stream and returns True, while Windows PowerShell 5.1 writes a `NotSupportedException` error and returns False. This difference is kept unchanged for now.
+- Version 1.4.0 changed one result: a path that names an alternate data stream now returns False and writes nothing, in both PowerShell 7 and Windows PowerShell 5.1. Before, PowerShell 7 wrote the stream and returned True. See the [change log](../CHANGELOG.md).
 
 ## Related Links
 
